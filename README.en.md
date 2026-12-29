@@ -15,10 +15,10 @@ FloatingMic, and without internet. On Android, Settings → Updates checks GitHu
 
 From this repo's [Releases](https://github.com/Miladmi1994/FloatingMic/releases):
 
-**Android v3.2 can upgrade directly to v3.3.** For v3.0 and v3.1, record your settings before uninstalling because the signing key changed in v3.2.
+**Android v3.2 and v3.3 can upgrade directly to v3.4.** For v3.0 and v3.1, record your settings before uninstalling because the signing key changed in v3.2.
 
-- **Android 8+, Persian only** — `FloatingMic-3.3-fa-only.apk`
-- **Android 8+, Persian + English** — `FloatingMic-3.3-fa-en.apk`
+- **Android 8+, Persian only** — `FloatingMic-3.4-fa-only.apk`
+- **Android 8+, Persian + English** — `FloatingMic-3.4-fa-en.apk`
 - **Windows** — `FloatingMic-Windows-1.5.0.zip` (no installer; unzip, run `FloatingMic.exe`)
 
 Verify the file hash against that release's `SHA256SUMS` — how, in
@@ -28,6 +28,7 @@ Verify the file hash against that release's `SHA256SUMS` — how, in
 
 - **Persian + English** speech-to-text, fully offline on-device
 - **Live typing** while you speak; model corrections are applied in place
+- **Continuous typing on Android:** keep speaking after sending or clearing the same focused editor. Change this under Dictation.
 - Small collapsible floating button/bar at the screen edge, two themes:
   **edge tab** and **dynamic island**
 - Types wherever your cursor is; selected text is replaced; two modes:

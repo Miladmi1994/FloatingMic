@@ -19,8 +19,7 @@ import java.util.Locale;
  *                     a dynamic-island capsule at the top with a live
  *                     waveform + timer + stop.
  *
- * Logo mark (shared with the launcher icon): a mic capsule flanked by
- * waveform bars, with one emerald "floating" dot — original artwork.
+ * The launcher, notification and overlay share one vector microphone.
  *
  * Battery contract: this view owns NO animation loop, NO Choreographer and
  * NO timer. Collapsed/idle it draws exactly once. Animations are driven
@@ -37,13 +36,12 @@ public class FloatingMicView extends View {
     public static final int MODE_TRANSCRIBING = 3;
     public static final int MODE_DONE = 4;
 
-    private static final int BLACK = 0xFF11172D;
+    private static final int BLACK = 0xFF101010;
+    private final android.graphics.drawable.Drawable symbol;
     private android.graphics.Shader capsule;
     private float capsuleHeight;
-    private static final int WHITE = 0xFFF5F5F7;
-    private static final int GREY = 0xFF9A9AA3;
-    private static final int RED = 0xFFFF3B30;
-    private static final int EMERALD = 0xFF34D399;
+    private static final int WHITE = 0xFFF7F7F7;
+    private static final int GREY = 0xFFAAAAAA;
     private static final int BAR_COUNT = 16;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -71,6 +69,7 @@ public class FloatingMicView extends View {
 
     public FloatingMicView(Context context) {
         super(context);
+        symbol = context.getDrawable(R.drawable.ic_logo).mutate();
         for (int i = 0; i < BAR_COUNT; i++) history[i] = shown[i] = 0.12f;
     }
 
@@ -275,7 +274,7 @@ public class FloatingMicView extends View {
         // Logo mark centred in the tab (smaller/flatter in flat mode).
         float logoR = edgeSize == ThemePrefs.EDGE_LARGE ? dp(7.4f)
                 : edgeSize == ThemePrefs.EDGE_SMALL ? dp(5f) : dp(6.2f);
-        drawLogoMark(canvas, left + tabW / 2f, top + tabH / 2f, logoR, WHITE, BLACK);
+        drawLogoMark(canvas, left + tabW / 2f, top + tabH / 2f, logoR, WHITE);
     }
 
     /** Theme 4 expanded: black pill at the edge. Recording adds pulsing dot + timer + stop. */
@@ -290,7 +289,7 @@ public class FloatingMicView extends View {
             float micX = edgeRight ? w - dp(30) : dp(30);
             drawClose(canvas, closeX, cy);
             drawCircleButton(canvas, micX, cy, dp(19), WHITE);
-            drawLogoMark(canvas, micX, cy, dp(10.5f), BLACK, WHITE);
+            drawLogoMark(canvas, micX, cy, dp(10.5f), BLACK);
             return;
         }
         float stopX = edgeRight ? w - dp(30) : dp(30);
@@ -298,7 +297,7 @@ public class FloatingMicView extends View {
         drawPulsingDot(canvas, dotX, cy);
         drawTimer(canvas, w / 2f, cy, WHITE);
         drawCircleButton(canvas, stopX, cy, dp(19), WHITE);
-        drawStop(canvas, stopX, cy, RED);
+        drawStop(canvas, stopX, cy, BLACK);
     }
 
     private void drawEdgeTranscribing(Canvas canvas, float w, float h) {
@@ -317,7 +316,7 @@ public class FloatingMicView extends View {
         drawClose(canvas, dp(28), cy);
         drawText(canvas, strings.tapToRecord(), w / 2f + dp(6), cy, GREY, 13f);
         drawCircleButton(canvas, w - dp(30), cy, dp(19), WHITE);
-        drawLogoMark(canvas, w - dp(30), cy, dp(10.5f), BLACK, WHITE);
+        drawLogoMark(canvas, w - dp(30), cy, dp(10.5f), BLACK);
     }
 
     /** Theme 2 recording capsule: pulsing dot, live waveform, timer, stop. */
@@ -330,7 +329,7 @@ public class FloatingMicView extends View {
         drawWaveform(canvas, dp(44), w - dp(104), cy);
         drawTimer(canvas, w - dp(72), cy, WHITE);
         drawCircleButton(canvas, w - dp(30), cy, dp(19), WHITE);
-        drawStop(canvas, w - dp(30), cy, RED);
+        drawStop(canvas, w - dp(30), cy, BLACK);
     }
 
     private void drawIslandTranscribing(Canvas canvas, float w, float h) {
@@ -348,11 +347,11 @@ public class FloatingMicView extends View {
         drawCapsule(canvas, rect);
         float cy = h / 2f, cx = w / 2f;
         float t = Math.max(0f, Math.min(1f, doneProgress));
-        // Emerald ring sweeping in, then the check draws itself.
+        // Draw the ring first, then the check.
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeWidth(dp(2.4f));
-        paint.setColor(EMERALD);
+        paint.setColor(WHITE);
         paint.setAlpha(255);
         rect.set(cx - dp(15), cy - dp(15), cx + dp(15), cy + dp(15));
         canvas.drawArc(rect, -90f, 360f * Math.min(1f, t * 1.4f), false, paint);
@@ -381,7 +380,7 @@ public class FloatingMicView extends View {
         if (capsule == null || capsuleHeight != r.height()) {
             capsuleHeight = r.height();
             capsule = new android.graphics.LinearGradient(0, r.top, 0, r.bottom,
-                    new int[]{0xFF454974, 0xFF181C39, 0xFF111832, 0xFF263558},
+                    new int[]{0xFF373737, 0xFF202020, 0xFF141414, 0xFF202020},
                     new float[]{0,.32f,.82f,1}, android.graphics.Shader.TileMode.CLAMP);
         }
         if (!flatTab || theme != ThemePrefs.THEME_EDGE) paint.setShader(capsule);
@@ -414,14 +413,14 @@ public class FloatingMicView extends View {
         float ringT = cycle / 1.2f;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(dp(1.6f));
-        paint.setColor(RED);
+        paint.setColor(WHITE);
         paint.setAlpha((int) (150 * (1f - ringT)));
         canvas.drawCircle(cx, cy, dp(6) + dp(9) * ringT, paint);
 
         float breathe = 1f + 0.16f * (float) Math.sin(pulsePhase * Math.PI * 2 / 1.2);
         float r = dp(5.5f) * breathe * (1f + 0.35f * Math.min(1f, level));
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(RED);
+        paint.setColor(WHITE);
         paint.setAlpha(255);
         canvas.drawCircle(cx, cy, r, paint);
     }
@@ -446,56 +445,12 @@ public class FloatingMicView extends View {
         canvas.drawLine(cx + s, cy - s, cx - s, cy + s, paint);
     }
 
-    /**
-     * Original logo mark: mic capsule (with grille slits) flanked by two
-     * waveform bars and one emerald floating dot. {@code r} ~ half-height;
-     * {@code slit} is the background colour the slits are cut in.
-     */
-    private void drawLogoMark(Canvas canvas, float cx, float cy, float r,
-                              int color, int slit) {
-        // Side waveform bars.
-        paint.setStyle(Paint.Style.FILL);
-        float barW = Math.max(dp(1.6f), r * 0.30f);
-        float[] barH = {r * 0.95f, r * 0.62f};
-        float[] barX = {cx - r * 0.86f, cx + r * 0.86f};
-        for (int i = 0; i < 2; i++) {
-            paint.setColor(color);
-            paint.setAlpha(i == 0 ? 140 : 200);
-            rect.set(barX[i] - barW / 2f, cy - r * 0.30f - barH[i] / 2f,
-                    barX[i] + barW / 2f, cy - r * 0.30f + barH[i] / 2f);
-            canvas.drawRoundRect(rect, barW / 2f, barW / 2f, paint);
-        }
-        // Mic capsule.
-        paint.setColor(color);
-        paint.setAlpha(255);
-        float capW = r * 0.68f;
-        rect.set(cx - capW / 2f, cy - r, cx + capW / 2f, cy + r * 0.22f);
-        canvas.drawRoundRect(rect, capW / 2f, capW / 2f, paint);
-        // Grille slits cut into the capsule.
-        paint.setColor(slit);
-        float slitH = Math.max(dp(1.1f), r * 0.13f);
-        for (int i = 0; i < 2; i++) {
-            float sy = cy - r * 0.55f + i * r * 0.34f;
-            rect.set(cx - capW * 0.30f, sy - slitH / 2f,
-                    cx + capW * 0.30f, sy + slitH / 2f);
-            canvas.drawRoundRect(rect, slitH / 2f, slitH / 2f, paint);
-        }
-        // Cradle + stem.
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(Math.max(dp(1.4f), r * 0.20f));
-        paint.setColor(color);
-        paint.setAlpha(255);
-        float cradle = r * 0.62f;
-        rect.set(cx - cradle, cy - r * 0.55f - cradle, cx + cradle, cy - r * 0.55f + cradle);
-        canvas.drawArc(rect, 30f, 120f, false, paint);
-        canvas.drawLine(cx, cy + r * 0.42f, cx, cy + r * 0.80f, paint);
-        canvas.drawLine(cx - r * 0.42f, cy + r * 0.80f, cx + r * 0.42f, cy + r * 0.80f, paint);
-        // Emerald floating dot.
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(EMERALD);
-        paint.setAlpha(255);
-        canvas.drawCircle(cx + r * 0.86f, cy - r * 0.98f, Math.max(dp(1.6f), r * 0.19f), paint);
+    private void drawLogoMark(Canvas canvas, float cx, float cy, float r, int color) {
+        int half = Math.round(r * 1.2f);
+        int x = Math.round(cx), y = Math.round(cy);
+        symbol.setBounds(x-half,y-half,x+half,y+half);
+        symbol.setTint(color);
+        symbol.draw(canvas);
     }
 
     private void drawWaveform(Canvas canvas, float left, float right, float cy) {
@@ -510,7 +465,7 @@ public class FloatingMicView extends View {
             float v = shown[i] * grow;
             float bh = Math.max(barW, maxH * v);
             float x = left + slot * i + slot / 2f;
-            paint.setColor(shown[i] > 0.85f ? 0xFF81F1FF : 0xFFD8CCFF);
+            paint.setColor(WHITE);
             paint.setAlpha(130 + (int) (125 * Math.min(1f, v)));
             rect.set(x - barW / 2f, cy - bh / 2f, x + barW / 2f, cy + bh / 2f);
             canvas.drawRoundRect(rect, barW / 2f, barW / 2f, paint);
@@ -528,7 +483,7 @@ public class FloatingMicView extends View {
         paint.setAlpha(70);
         rect.set(cx - r, cy - r, cx + r, cy + r);
         canvas.drawArc(rect, 0f, 360f, false, paint);
-        paint.setColor(EMERALD);
+        paint.setColor(WHITE);
         paint.setAlpha(255);
         canvas.drawArc(rect, rot - 90f, sweep, false, paint);
         paint.setStyle(Paint.Style.FILL);
@@ -538,7 +493,7 @@ public class FloatingMicView extends View {
 
     private void drawTimer(Canvas canvas, float cx, float cy, int color) {
         String t = String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
-        drawText(canvas, t, cx, cy, color, 15f);
+        drawText(canvas, Strings.digits(t,strings.fa), cx, cy, color, 15f);
     }
 
     private void drawText(Canvas canvas, String s, float cx, float cy, int color, float sp) {
@@ -546,6 +501,7 @@ public class FloatingMicView extends View {
         paint.setColor(color);
         paint.setAlpha(255);
         paint.setTypeface(Typeface.DEFAULT_BOLD);
+        paint.setTextLocale(strings.fa ? new Locale("fa") : Locale.US);
         paint.setTextSize(Math.min(dp(sp * 1.12f), sp * getResources().getDisplayMetrics().scaledDensity));
         paint.setTextAlign(Paint.Align.CENTER);
         Paint.FontMetrics fm = paint.getFontMetrics();

@@ -169,6 +169,12 @@ final class ThemePrefs {
         prefs(c).edit().putInt(KEY_EDGE_OPACITY, clampOpacity(percent)).apply();
     }
 
+    static boolean continuous(Context c) { return prefs(c).getBoolean("continuous", true); }
+
+    static void setContinuous(Context c, boolean on) {
+        prefs(c).edit().putBoolean("continuous", on).apply();
+    }
+
     static boolean autoStopEnabled(Context c) {
         return prefs(c).getBoolean(KEY_AUTO_STOP, true);
     }

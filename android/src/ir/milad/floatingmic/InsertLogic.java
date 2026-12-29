@@ -424,6 +424,10 @@ final class InsertLogic {
         return expectedText != null && expectedText.equals(currentFieldText);
     }
 
+    static boolean messageCleared(boolean wrote, boolean sameEditor, String expected, String current) {
+        return wrote && sameEditor && expected != null && !expected.isEmpty() && "".equals(current);
+    }
+
     /** Minimal changed region between two field texts. */
     static final class Diff {
         final int prefix;      // common prefix length (unchanged head)

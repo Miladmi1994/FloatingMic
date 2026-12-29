@@ -75,17 +75,17 @@ public class MainActivity extends Activity {
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         Palette pal = new Palette();
         if (dark) {
-            pal.bg = 0xFF090D21; pal.card = 0xDC202747; pal.container = 0x66060B22;
-            pal.primary = 0xFFB4E4FF; pal.onPrimary = 0xFF121C45;
-            pal.primaryContainer = 0x604164BA; pal.onPrimaryContainer = 0xFFE6F8FF;
-            pal.text = 0xFFF6F8FF; pal.sub = 0xFFCDD6ED;
-            pal.outline = 0xFF8495BD; pal.divider = 0x29FFFFFF;
+            pal.bg = 0xFF101010; pal.card = 0xF0252525; pal.container = 0x55000000;
+            pal.primary = 0xFFF6F6F6; pal.onPrimary = 0xFF111111;
+            pal.primaryContainer = 0x28FFFFFF; pal.onPrimaryContainer = Color.WHITE;
+            pal.text = Color.WHITE; pal.sub = 0xFFCCCCCC;
+            pal.outline = 0xFF858585; pal.divider = 0x20FFFFFF;
         } else {
-            pal.bg = 0xFFEFF2FF; pal.card = 0xDFFFFFFF; pal.container = 0x1243549A;
-            pal.primary = 0xFF4945AB; pal.onPrimary = Color.WHITE;
-            pal.primaryContainer = 0xDFFFFFFF; pal.onPrimaryContainer = 0xFF353B96;
-            pal.text = 0xFF161F45; pal.sub = 0xFF465077;
-            pal.outline = 0xFF828AB0; pal.divider = 0x22465692;
+            pal.bg = 0xFFF2F2F2; pal.card = 0xEFFFFFFF; pal.container = 0x10000000;
+            pal.primary = 0xFF151515; pal.onPrimary = Color.WHITE;
+            pal.primaryContainer = 0x12000000; pal.onPrimaryContainer = 0xFF171717;
+            pal.text = 0xFF171717; pal.sub = 0xFF535353;
+            pal.outline = 0xFF808080; pal.divider = 0x1D000000;
         }
         return pal;
     }
@@ -96,7 +96,7 @@ public class MainActivity extends Activity {
         p = resolvePalette();
         s = Strings.of(ThemePrefs.uiLang(this));
         rtl = s.fa;
-        normal = getResources().getFont(R.font.vazirmatn);
+        normal = rtl ? getResources().getFont(R.font.vazirmatn) : Typeface.create("sans-serif", Typeface.NORMAL);
         boldFace = Typeface.create(normal, Typeface.BOLD);
         checkId++;
         getWindow().setStatusBarColor(p.bg);
@@ -232,16 +232,16 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setPadding(dp(12), dp(6), dp(12), dp(18));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xD739376E, 0xCF141A42, 0xD01D4567});
+                new int[]{0xFF303030, 0xFF151515, 0xFF101010});
         bg.setCornerRadius(dp(34));
         bg.setStroke(dp(1),0x65FFFFFF);
         card.setBackground(bg);
         mark = new VoiceMark(this);
-        card.addView(mark, new LinearLayout.LayoutParams(-1, dp(134)));
+        card.addView(mark, new LinearLayout.LayoutParams(-1, dp(98)));
         state = text("", 20, Color.WHITE, true);
         state.setGravity(Gravity.CENTER);
         card.addView(state);
-        hint = text("", 14, 0xFFDBE2FF, false);
+        hint = text("", 14, 0xFFCCCCCC, false);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, 0, 0, dp(14));
         card.addView(hint);
@@ -272,7 +272,7 @@ public class MainActivity extends Activity {
 
         // App mark on its dark squircle, like the launcher icon.
         FrameLayout mark = new FrameLayout(this);
-        mark.setBackground(rounded(0xCC272E61, 16, 0x65FFFFFF, 1));
+        mark.setBackground(rounded(0xFF131313, 14, 0x36FFFFFF, 1));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_logo);
         logo.setContentDescription(s.appName());
@@ -501,13 +501,27 @@ public class MainActivity extends Activity {
         row.addView(texts, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         Switch sw = new Switch(this);
+        sw.setShowText(false);
+        sw.setMinHeight(dp(48));
+        sw.setSwitchMinWidth(dp(54));
+        GradientDrawable thumb = circle(Color.WHITE, Color.TRANSPARENT, 0);
+        thumb.setSize(dp(24),dp(24));
+        sw.setThumbDrawable(new android.graphics.drawable.InsetDrawable(thumb,dp(3)));
+        GradientDrawable track = rounded(Color.WHITE, 18, 0, 0);
+        track.setSize(dp(54),dp(30));
+        sw.setTrackDrawable(track);
+        sw.setSplitTrack(false);
         sw.setChecked(checked);
         sw.setContentDescription(title);
         if (Build.VERSION.SDK_INT >= 23) {
-            sw.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{p.primary, p.sub}));
-            sw.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{p.primaryContainer, p.divider}));
+            int[][] states = {{android.R.attr.state_checked}, {}};
+            sw.setThumbTintList(new ColorStateList(states, new int[]{p.onPrimary, Color.WHITE}));
+            sw.setTrackTintList(new ColorStateList(states, new int[]{p.primary, dark ? 0xFF646464 : 0xFFAAAAAA}));
         }
-        sw.setOnCheckedChangeListener((v, on) -> listener.onBool(on));
+        sw.setOnCheckedChangeListener((v, on) -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            listener.onBool(on);
+        });
         row.addView(sw);
         row.setClickable(true);
         row.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
@@ -591,7 +605,8 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lineLp = wrap();
         lineLp.setMargins(0, dp(8), 0, 0);
         EditText edit = new EditText(this);
-        edit.setText(value);
+        edit.setTextLocale(rtl ? new java.util.Locale("fa") : java.util.Locale.ENGLISH);
+        edit.setText(Strings.digits(value,rtl));
         edit.setSingleLine(true);
         edit.setTextSize(14);
         edit.setTextColor(p.text);
@@ -627,7 +642,7 @@ public class MainActivity extends Activity {
                 return;
             }
             listener.onText(cmd);
-            edit.setText(cmd);
+            edit.setText(Strings.digits(cmd,rtl));
             dismissEditor();
             Toast.makeText(this, s.saved(), Toast.LENGTH_SHORT).show();
             edit.clearFocus();
@@ -723,6 +738,11 @@ public class MainActivity extends Activity {
                 index -> ThemePrefs.setInsertMode(this,
                         index == 1 ? InsertLogic.MODE_INSERT
                                 : InsertLogic.MODE_REPLACE_TO_END)));
+        card.addView(divider());
+        card.addView(switchRow(rtl ? "تایپ پیوسته" : "Continuous typing",
+                rtl ? "بعد از ارسال یا پاک کردن کل متن، در همان کادر به گفتن ادامه بده. هر پیام تا ۵ دقیقه."
+                        : "Keep speaking after sending or clearing the same field. Up to 5 minutes per message.",
+                ThemePrefs.continuous(this), on -> ThemePrefs.setContinuous(this, on)));
         card.addView(divider());
         View command = editRow(s.autoStopWord(),
                 ThemePrefs.autoStopCommand(this),
@@ -827,7 +847,7 @@ public class MainActivity extends Activity {
                         status.setText(Build.VERSION.SDK_INT >= 29
                                 ? (rtl ? "نسخهٔ جدید آماده است. فایل در پوشهٔ دانلودها ذخیره می‌شود." : "Update available. The file will be saved in Downloads.")
                                 : (rtl ? "نسخهٔ جدید آماده است. دانلود در مرورگر باز می‌شود." : "Update available. Download opens in your browser."));
-                        download.setText((rtl ? "دانلود " : "Download ") + "\u2066" + result.tag + "\u2069  ·  " + (faOnly ? s.persianOnly() : "فارسی + English"));
+                        download.setText((rtl ? "دانلود " : "Download ") + "\u2066" + Strings.digits(result.tag,rtl) + "\u2069  ·  " + (faOnly ? s.persianOnly() : "فارسی + English"));
                         download.setOnClickListener(button -> {
                             if (Build.VERSION.SDK_INT < 29) { openLink(result.download); return; }
                             Uri uri = Uri.parse(result.download);
@@ -1049,9 +1069,9 @@ public class MainActivity extends Activity {
         state.setText(on ? (rtl ? "آمادهٔ گفتار" : "Ready to dictate") : (rtl ? "تایپ صوتی" : "Voice typing"));
         hint.setText(on ? (rtl ? "برای ضبط، روی زبانهٔ کنار صفحه بزن" : "Tap the edge tab to start recording") : s.tagline());
         toggleButton.setText(on ? s.stopButton() : s.startButton());
-        toggleButton.setTextColor(on ? Color.WHITE : 0xFF191E48);
+        toggleButton.setTextColor(on ? Color.WHITE : 0xFF151515);
         GradientDrawable button = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                on ? new int[]{0x724B6599,0x6E705290} : new int[]{0xFFAFF1FF,0xFFCBC4FF});
+                on ? new int[]{0x22FFFFFF,0x11FFFFFF} : new int[]{Color.WHITE,0xFFECECEC});
         button.setCornerRadius(dp(32));
         button.setStroke(dp(1),0x9AFFFFFF);
         toggleButton.setBackground(ripple(button,32,0x55FFFFFF));

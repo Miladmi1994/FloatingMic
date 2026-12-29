@@ -201,6 +201,8 @@ public class InsertAccessibilityService extends AccessibilityService {
         String expectedText; // what the field should currently show
         boolean wrote;       // provisional text currently in the field
         boolean broken;      // live updating stopped (edit/failure)
+        Runnable nextMessage;
+        boolean continued;
         // Cached field node (owned copy): partial updates refresh this
         // instead of walking the whole window tree (findTarget BFS) and
         // re-snapshotting on every partial. Falls back to BFS when the
@@ -218,11 +220,13 @@ public class InsertAccessibilityService extends AccessibilityService {
     private Live live;
 
     /** Begin live dictation into the focused field. False = no field. */
-    public static boolean beginLive(Snapshot atStart, int mode) {
+    public static boolean beginLive(Snapshot atStart, int mode, Runnable nextMessage) {
         InsertAccessibilityService s = instance;
         if (s == null) return false;
         try {
-            return s.beginLiveInternal(atStart, mode);
+            if (!s.beginLiveInternal(atStart, mode)) return false;
+            s.live.nextMessage = nextMessage;
+            return true;
         } catch (Exception e) {
             return false;
         }
@@ -325,6 +329,38 @@ public class InsertAccessibilityService extends AccessibilityService {
         }
     }
 
+    // Messengers usually expose Send as an empty editor, not a send event.
+    // Rebase only the original focused node; never follow focus into another field.
+    private boolean rebaseEmpty(Live l, AccessibilityNodeInfo node, String current) {
+        if (l.nextMessage == null || l.broken || !InsertLogic.messageCleared(l.wrote,
+                node.equals(l.node) && eqPkg(node, l.field), l.expectedText, current)) return false;
+        l.field = snapshotOf(node);
+        l.baseText = l.expectedText = "";
+        l.selStart = l.selEnd = l.displaySelEnd = 0;
+        l.stableSeen = l.wrote = false;
+        l.continued = true;
+        tracked = null;
+        l.nextMessage.run();
+        return true;
+    }
+
+    // Some editors omit TEXT_CHANGED on send. Check the cached node only,
+    // while it contains our provisional text, before more speech accumulates.
+    static void checkForClear(boolean finishing) {
+        InsertAccessibilityService s = instance;
+        Live l = s == null ? null : s.live;
+        if (l == null || l.nextMessage == null) return;
+        try {
+            if (!l.broken && l.wrote && l.node != null && l.node.refresh() && s.isDictationField(l.node)) {
+                s.rebaseEmpty(l, l.node, s.effectiveTextOf(l.node, l.node.getTextSelectionStart()));
+            }
+        } catch (RuntimeException ignored) {
+            // The window was removed during refresh.
+        } finally {
+            if (finishing) l.nextMessage = null;
+        }
+    }
+
     private boolean updateLiveInternal(String text, boolean isFinal, boolean stable) {
         Live l = live;
         if (l == null) return false;
@@ -374,8 +410,12 @@ public class InsertAccessibilityService extends AccessibilityService {
             } catch (Exception ignored) {
                 target = null;
             }
-            if (target == null) recycleLiveNode(l);
+            if (target == null && !l.continued) recycleLiveNode(l);
         }
+        // After Send a blank editor in a different chat can have the same view ID.
+        // Only resume on the cached editor, even when focus is briefly lost.
+        if (target == null && l.continued) return false;
+        boolean original = target != null;
         if (target == null) {
             acquired = acquireTarget();
             if (acquired == null) { l.broken = true; return false; }
@@ -393,6 +433,7 @@ public class InsertAccessibilityService extends AccessibilityService {
             String nowText = effectiveTextOf(target,
                     target.getTextSelectionStart());
             if (!InsertLogic.liveGuardOk(nowText, l.expectedText)) {
+                if (!isFinal && original && rebaseEmpty(l, target, nowText)) return true;
                 // User/app edited the field mid-dictation: stop, don't clobber.
                 l.broken = true;
                 return false;
@@ -571,7 +612,19 @@ public class InsertAccessibilityService extends AccessibilityService {
         // own collapse event must not overwrite the intent).
         try {
             if (!OverlayService.isRunning() || event.isPassword()) { tracked = null; return; }
-            if (live != null) return;
+            if (live != null) {
+                Live l = live;
+                if (l.nextMessage != null && l.wrote && !l.broken && l.node != null
+                        && event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+                        && event.getWindowId() == l.node.getWindowId()) {
+                    AccessibilityNodeInfo source = event.getSource();
+                    if (source != null) try {
+                        if (source.equals(l.node) && source.refresh() && isDictationField(source))
+                            rebaseEmpty(l, source, effectiveTextOf(source, source.getTextSelectionStart()));
+                    } finally { source.recycle(); }
+                }
+                return;
+            }
             if (SystemClock.elapsedRealtime() < suspendTrackingUntilMs) return;
             int type = event.getEventType();
             if (type != AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED

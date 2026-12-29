@@ -15,9 +15,9 @@ final class Glass extends Drawable {
     @Override protected void onBoundsChange(Rect r) {
         if (r.isEmpty()) return;
         float w = r.width(), h = r.height(), radius = Math.min(w, h) * .92f;
-        lights[0] = glow(w * .04f, h * .14f, radius, dark ? 0x995643AB : 0xAAC5ACFF);
-        lights[1] = glow(w * .97f, h * .39f, radius, dark ? 0xA113667B : 0xB587E3F9);
-        lights[2] = glow(w * .15f, h * .94f, radius, dark ? 0x773A397C : 0x99E6C4FF);
+        lights[0] = glow(w * .04f, h * .14f, radius, dark ? 0x17FFFFFF : 0xEEFFFFFF);
+        lights[1] = glow(w * .97f, h * .39f, radius, dark ? 0x0EFFFFFF : 0x14000000);
+        lights[2] = glow(w * .15f, h * .94f, radius, dark ? 0x0AFFFFFF : 0x0B000000);
     }
 
     static Shader glow(float x, float y, float r, int color) {
@@ -25,17 +25,17 @@ final class Glass extends Drawable {
     }
 
     static GradientDrawable panel(boolean dark, boolean selected, int radius) {
-        int[] colors = dark ? (selected ? new int[]{0x835E62DC,0x552D94C3} : new int[]{0x533D486C,0x77101935})
-                : (selected ? new int[]{0xE5FFFFFF,0xBFB9DEFF} : new int[]{0xDFFFFFFF,0x83FFFFFF});
+        int[] colors = dark ? (selected ? new int[]{0x35FFFFFF,0x1FFFFFFF} : new int[]{0x18FFFFFF,0x0BFFFFFF})
+                : (selected ? new int[]{0xFFFFFFFF,0xDFFFFFFF} : new int[]{0xDFFFFFFF,0x90FFFFFF});
         GradientDrawable panel = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
         panel.setCornerRadius(radius);
-        panel.setStroke(Math.max(1, radius / 25), selected ? (dark ? 0xFF98E5FF : 0xFF6358D4)
-                : (dark ? 0x49FFFFFF : 0xEAFFFFFF));
+        panel.setStroke(Math.max(1, radius / 25), selected ? (dark ? Color.WHITE : Color.BLACK)
+                : (dark ? 0x24FFFFFF : 0xEAFFFFFF));
         return panel;
     }
 
     @Override public void draw(Canvas canvas) {
-        canvas.drawColor(dark ? 0xFF090D21 : 0xFFEFF2FF);
+        canvas.drawColor(dark ? 0xFF101010 : 0xFFF2F2F2);
         for (Shader light : lights) {
             paint.setShader(light);
             canvas.drawRect(getBounds(), paint);

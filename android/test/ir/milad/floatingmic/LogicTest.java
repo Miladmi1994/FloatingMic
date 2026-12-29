@@ -712,9 +712,29 @@ public class LogicTest {
         eq("stop ignores invalid input", "", SpeechText.normalizeCommand(" …، ؟ "));
         eq("stop rejects oversize", "", SpeechText.normalizeCommand("12345678901234567890123456789012345678901"));
         testStopGate();
+        testContinuous();
         testReleases();
         System.out.println("LogicTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
+    }
+
+    private static void testContinuous() {
+        eq("same editor cleared", true, InsertLogic.messageCleared(true,true,"سلام",""));
+        eq("manual modification", false, InsertLogic.messageCleared(true,true,"سلام","سلا"));
+        eq("different chat field", false, InsertLogic.messageCleared(true,false,"سلام",""));
+        eq("not our draft", false, InsertLogic.messageCleared(false,true,"سلام",""));
+        eq("clear only once", false, InsertLogic.messageCleared(true,true,"",""));
+        eq("no field", false, InsertLogic.messageCleared(true,true,"draft",null));
+        eq("English digits", "call 1234567890", Strings.digits("call ۱۲۳٤٥٦۷۸۹۰",false));
+        eq("Persian digits", "زمان ۱۲:۰۵", Strings.digits("زمان 12:05",true));
+        eq("keycap preserved", "1️⃣", Strings.digits("1️⃣",true));
+        eq("English version", "Version 3.4  •  Persian", Strings.of("en").versionLabel("۳.۴",true));
+        LiveTyping.PartialCoalescer queue = new LiveTyping.PartialCoalescer();
+        queue.markFlushed("hello", 5, 1000);
+        queue.offer("hello again", 5, 1001);
+        queue.reset();
+        eq("no stale writes after send", false, queue.hasPending());
+        eq("can repeat sent message", LiveTyping.PartialCoalescer.FLUSH_NOW,queue.offer("hello",0,1002));
     }
 
     private static void testStopGate() {

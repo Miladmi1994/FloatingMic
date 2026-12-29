@@ -23,8 +23,8 @@
 //   window.finishTranscribe()       flush + final result (model stays warm)
 // Callbacks:
 //   Android.onReady(loadMs)                 model loaded
-//   Android.onPartial(committed, partial)   stable words, provisional words
-//   Android.onResult(text)                  final text
+//   Android.onPartial(committed, partial, id)   stable words, provisional words
+//   Android.onResult(text, id)                  final text
 //   Android.onError(msg)
 //
 // Streaming uses TinyASR's native session API (tinyasr_session_*): push
@@ -39,6 +39,7 @@ let MEM = null;        // wasm memory
 let model = 0;         // tinyasr_load handle
 let session = 0;       // tinyasr_session handle, 0 = none yet
 let wantStream = false;
+let messageId = 0;
 let buffered = [];     // Float32Array chunks waiting for the session
 let fileMode = false;  // session failed -> buffer everything, transcribe at end
 let committed = [];    // final words (stable prefix, never rewritten)
@@ -107,7 +108,7 @@ function emitPartial() {
   if (c !== lastCommittedText || p !== lastPartialText) {
     lastCommittedText = c;
     lastPartialText = p;
-    try { Android.onPartial(c, p); } catch (e) {}
+    try { Android.onPartial(c, p, messageId); } catch (e) {}
   }
 }
 
@@ -218,7 +219,8 @@ const ready = (async () => {
 // Avoid unhandled rejection noise; finishTranscribe re-awaits `ready`.
 ready.catch(() => {});
 
-window.startStream = function () {
+window.startStream = function (id = 0) {
+  messageId = id;
   resetDictation();
   wantStream = true;
   if (model) startSession();
@@ -296,8 +298,10 @@ function finishFileMode() {
 }
 
 window.finishTranscribe = async function () {
+  const id = messageId;
   try {
     await ready;
+    if (id !== messageId || !wantStream) return;
     if (!session && !fileMode) startSession(); // very short recording
     wantStream = false;
     if (session) {
@@ -306,9 +310,9 @@ window.finishTranscribe = async function () {
       if (r) handleEvents(readStr(r));
       if (x.tinyasr_session_free) x.tinyasr_session_free(session);
       session = 0;
-      Android.onResult(liveText());
+      Android.onResult(liveText(), id);
     } else {
-      Android.onResult(finishFileMode());
+      Android.onResult(finishFileMode(), id);
     }
     // Model stays loaded: Java keeps this page warm for the next
     // dictation and startStream() resets per-dictation state.

@@ -151,7 +151,10 @@ public class OverlayService extends Service {
     private Thread recordThread;
     private volatile boolean recording = false;
     private volatile float level = 0f;
-    private long totalSamples = 0;
+    private volatile long totalSamples = 0;
+    private long messageStartSamples;
+    private int messageId;
+    private boolean continued;
     private long recordStartMs = 0;
     private boolean firstPartialLogged = false;
     // Encoded PCM16 chunks waiting for one coalesced JS batch call.
@@ -279,7 +282,7 @@ public class OverlayService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, channelId)
                 : new Notification.Builder(this);
-        b.setSmallIcon(R.drawable.ic_stat_mic)
+        b.setSmallIcon(R.drawable.ic_logo)
                 .setContentIntent(pi)
                 .setOngoing(true)
                 .setShowWhen(false)
@@ -670,9 +673,15 @@ public class OverlayService extends Service {
     // ---------- recording ----------
 
     private final Runnable recordingTick = new Runnable() {
+        private long nextFieldCheck;
         @Override
         public void run() {
             if (ui != Ui.RECORDING) return;
+            long now = SystemClock.elapsedRealtime();
+            if (liveBegan && now >= nextFieldCheck) {
+                nextFieldCheck = now + 250;
+                InsertAccessibilityService.checkForClear(false);
+            }
             int secs = (int) ((SystemClock.elapsedRealtime() - recordStartMs) / 1000);
             if (view != null) view.tickRecording(level, secs);
             if (secs >= MAX_SECONDS) {
@@ -723,6 +732,7 @@ public class OverlayService extends Service {
     }
 
     private String maybeNormalize(String text) {
+        text = Strings.digits(text, ThemePrefs.LANG_FA.equals(modelLang));
         return ThemePrefs.elongatedFix(this)
                 ? SpeechText.normalizeElongated(text) : text;
     }
@@ -736,6 +746,7 @@ public class OverlayService extends Service {
     private final Runnable autoStopRunnable = new Runnable() {
         @Override public void run() {
             if (ui != Ui.RECORDING || !ThemePrefs.autoStopEnabled(OverlayService.this)) return;
+            if (liveBegan) InsertAccessibilityService.checkForClear(false);
             long wait = stopGate.remaining(ThemePrefs.autoStopCommand(OverlayService.this),
                     SystemClock.elapsedRealtime(), lastVoiceMs);
             if (wait < 0) return;
@@ -804,7 +815,10 @@ public class OverlayService extends Service {
 
         // Begin live insertion into the frozen field/selection
         // (provisional text replaces only the dictated region).
-        liveBegan = InsertAccessibilityService.beginLive(snapshotStart, insertMode);
+        continued = false;
+        messageStartSamples = 0;
+        liveBegan = InsertAccessibilityService.beginLive(snapshotStart, insertMode,
+                ThemePrefs.continuous(this) ? this::nextMessage : null);
         stopGate.reset();
         lastVoiceMs = 0;
         main.removeCallbacks(autoStopRunnable);
@@ -841,7 +855,6 @@ public class OverlayService extends Service {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
             // 512 samples = 32 ms per read; each read streams at once.
             short[] buf = new short[LiveTyping.CHUNK_SAMPLES];
-            long maxSamples = (long) SAMPLE_RATE * MAX_SECONDS;
             while (recording) {
                 int n = rec.read(buf, 0, buf.length);
                 if (n <= 0) continue;
@@ -849,7 +862,6 @@ public class OverlayService extends Service {
                 if (rms > 0.025f) lastVoiceMs = SystemClock.elapsedRealtime();
                 // Only a volatile write here; the 20 fps UI tick reads it.
                 level = Math.min(1f, rms * 4.5f);
-                if (totalSamples >= maxSamples) continue;
                 totalSamples += n;
                 // PCM16 + base64 on this thread, never the UI thread.
                 String encoded = LiveTyping.encodePcm16Base64(buf, n);
@@ -872,6 +884,23 @@ public class OverlayService extends Service {
             }
         }, "floating-mic-recorder");
         recordThread.start();
+    }
+
+    // Keep AudioRecord running. Reset only the decoder session and the pending
+    // text for the sent message. Old bridge callbacks are fenced by messageId.
+    private void nextMessage() {
+        if (ui != Ui.RECORDING || !recording) return;
+        continued = true;
+        main.removeCallbacks(flushPartialRunnable);
+        main.removeCallbacks(autoStopRunnable);
+        partialCoalescer.reset();
+        stopGate.reset();
+        lastPartial = "";
+        snapshotStart = snapshotFinish = null;
+        messageStartSamples = totalSamples;
+        recordStartMs = SystemClock.elapsedRealtime();
+        if (view != null) view.resetTimer();
+        beginStream();
     }
 
     private void stopRecordingThread() {
@@ -908,6 +937,7 @@ public class OverlayService extends Service {
     }
 
     private void stopRecordingAndTranscribe() {
+        if (liveBegan) InsertAccessibilityService.checkForClear(true);
         stopGate.reset();
         main.removeCallbacks(autoStopRunnable);
         main.removeCallbacks(recordingTick);
@@ -918,12 +948,12 @@ public class OverlayService extends Service {
         flushPendingChunks();
         snapshotFinish = InsertAccessibilityService.captureSnapshot();
 
-        if (totalSamples < SAMPLE_RATE / 4) { // < 0.25s
+        if (totalSamples - messageStartSamples < SAMPLE_RATE / 4) { // < 0.25s
             InsertAccessibilityService.cancelLive();
             liveBegan = false;
             cancelEngineStream();
             scheduleEngineRelease(LiveTyping.WARM_MS);
-            toast(strings.noAudio());
+            if (!continued) toast(strings.noAudio());
             collapse();
             return;
         }
@@ -1002,10 +1032,11 @@ public class OverlayService extends Service {
 
     /** Start a fresh streaming session on the (possibly warm) engine. */
     private void beginStream() {
+        messageId++;
         streamActive = true;
         finishPending = false;
         if (webView != null && enginePageReady) {
-            webView.evaluateJavascript("window.startStream()", null);
+            webView.evaluateJavascript("window.startStream(" + messageId + ")", null);
             flushStreamQueue();
         }
         // Page not loaded yet: onPageFinished starts the stream and
@@ -1102,7 +1133,7 @@ public class OverlayService extends Service {
                     // Recording already started: begin the session (JS
                     // replays buffered audio once the model is ready),
                     // flush queued chunks in order.
-                    v.evaluateJavascript("window.startStream()", null);
+                    v.evaluateJavascript("window.startStream(" + messageId + ")", null);
                     flushStreamQueue();
                     if (finishPending) {
                         finishPending = false;
@@ -1236,9 +1267,9 @@ public class OverlayService extends Service {
         }
 
         @JavascriptInterface
-        public void onPartial(String committed, String partial) {
+        public void onPartial(String committed, String partial, int id) {
             main.post(() -> {
-                if (stale()) return;
+                if (stale() || id != messageId) return;
                 if (ui != Ui.RECORDING && ui != Ui.TRANSCRIBING) return;
                 String c = InsertLogic.cleanPartial(committed);
                 String tail = InsertLogic.cleanPartial(partial);
@@ -1264,9 +1295,9 @@ public class OverlayService extends Service {
         }
 
         @JavascriptInterface
-        public void onResult(String text) {
+        public void onResult(String text, int id) {
             main.post(() -> {
-                if (stale()) return;
+                if (stale() || id != messageId || ui != Ui.TRANSCRIBING) return;
                 // Keep the loaded model warm for the next dictation;
                 // destroyed when the warm window expires.
                 streamActive = false;
@@ -1280,7 +1311,7 @@ public class OverlayService extends Service {
                 if (t.isEmpty()) {
                     if (liveBegan) InsertAccessibilityService.finishLive("");
                     liveBegan = false;
-                    toast(strings.noText());
+                    if (!continued) toast(strings.noText());
                     collapse();
                     return;
                 }
@@ -1291,7 +1322,7 @@ public class OverlayService extends Service {
                     inserted = InsertAccessibilityService.finishLive(t);
                 }
                 liveBegan = false;
-                if (!inserted && !hadProvisional) {
+                if (!inserted && !hadProvisional && !continued) {
                     // No live field (or nothing written): insert at the
                     // cursor / replace the selection captured at start/finish.
                     inserted = InsertAccessibilityService.tryInsert(

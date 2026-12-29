@@ -181,7 +181,20 @@ final class Strings {
         return fa ? "کادر متنی پیدا نشد و کپی در کلیپ‌بورد خاموش است"
                 : "No text field found and clipboard copy is off";
     }
+    static String digits(String text, boolean persian) {
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            int n = Character.digit(c, 10);
+            if (n >= 0 && (i+1 == text.length() || (text.charAt(i+1) != '\ufe0f' && text.charAt(i+1) != '\u20e3')))
+                c = (char)((persian ? '۰' : '0') + n);
+            out.append(c);
+        }
+        return out.toString();
+    }
+
     String versionLabel(String v, boolean faOnly) {
+        v = digits(v, fa);
         return fa ? "نسخه " + v + (faOnly ? "  •  فارسی" : "  •  فارسی + English")
                 : "Version " + v + (faOnly ? "  •  Persian" : "  •  Persian + English");
     }
