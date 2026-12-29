@@ -238,6 +238,7 @@ public class OverlayService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        InsertAccessibilityService.clearTrackedField();
         main.removeCallbacksAndMessages(null);
         if (morph != null) morph.cancel();
         if (pressAnimator != null) pressAnimator.cancel();

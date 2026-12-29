@@ -20,8 +20,8 @@ BT="$ANDROID_HOME/build-tools/34.0.0"
 AJAR="$ANDROID_HOME/platforms/android-34/android.jar"
 VARIANT="${VARIANT:-fa-en}"
 SIGN="${SIGN:-debug}"
-VERSION_CODE="${VERSION_CODE:-10}"
-VERSION_NAME="${VERSION_NAME:-3.0}"
+VERSION_CODE="${VERSION_CODE:-12}"
+VERSION_NAME="${VERSION_NAME:-3.2}"
 OUT_APK="${OUT_APK:-$PWD/../FloatingMic-${VERSION_NAME}-${VARIANT}.apk}"
 
 case "$VARIANT" in
@@ -73,9 +73,14 @@ echo "== zipalign =="
 
 echo "== apksigner sign ($SIGN) =="
 if [ "$SIGN" = "release" ]; then
-  KS_PASS="$(tr -d '[:space:]' < ../release/keystore-password.txt)"
+  SIGNING_DIR="${FM_SIGNING_DIR:-../release}"
+  if [ -z "${FM_SIGNING_DIR:-}" ] && [ -n "${LOCALAPPDATA:-}" ] && command -v cygpath >/dev/null; then
+    LOCAL_KEYS="$(cygpath -u "$LOCALAPPDATA")/FloatingMic/Signing"
+    if [ -f "$LOCAL_KEYS/floatingmic-release.keystore" ]; then SIGNING_DIR="$LOCAL_KEYS"; fi
+  fi
+  KS_PASS="$(tr -d '\r\n' < "$SIGNING_DIR/keystore-password.txt")"
   export KS_PASS
-  "$BT/apksigner" sign --ks ../release/floatingmic-release.keystore \
+  "$BT/apksigner" sign --ks "$SIGNING_DIR/floatingmic-release.keystore" \
     --ks-key-alias floatingmic \
     --ks-pass env:KS_PASS --key-pass env:KS_PASS \
     --out "$OUT_APK" build/aligned.apk

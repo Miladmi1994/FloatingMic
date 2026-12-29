@@ -22,11 +22,7 @@ final class Strings {
     // ---- settings screen ----
     String appName() { return fa ? "میکروفون شناور" : "Floating Mic"; }
     String offline() { return fa ? "آفلاین" : "Offline"; }
-    String tagline() {
-        return fa
-                ? "گفتار را همان لحظه که حرف می‌زنی، سر جای کرسر تایپ می‌کند. روی خود گوشی، بدون اینترنت."
-                : "Types as you speak, right at the cursor. On-device, no internet.";
-    }
+    String tagline() { return fa ? "تبدیل گفتار به متن، روی همین گوشی" : "On-device speech to text"; }
 
     String sectionLanguage() { return fa ? "زبان" : "Language"; }
     String uiLanguage() { return fa ? "زبان برنامه" : "App language"; }
@@ -56,23 +52,13 @@ final class Strings {
 
     String sectionStyle() { return fa ? "دکمهٔ شناور" : "Floating button"; }
     String themeEdge() { return fa ? "زبانهٔ لبهٔ صفحه" : "Edge tab"; }
-    String themeEdgeSub() {
-        return fa
-                ? "باریک و سیاه‌وسفید؛ موقع ضبط نقطهٔ قرمز و زمان‌سنج"
-                : "Slim black-and-white tab; red dot and timer while recording";
-    }
+    String themeEdgeSub() { return fa ? "زمان‌سنج کنار صفحه" : "Timer at the edge"; }
     String themeIsland() { return fa ? "جزیرهٔ پویا" : "Dynamic island"; }
-    String themeIslandSub() {
-        return fa
-                ? "کپسول بالای صفحه؛ موقع ضبط موج صدا و زمان‌سنج"
-                : "Capsule at the top; voice waveform and timer while recording";
-    }
+    String themeIslandSub() { return fa ? "موج صدا بالای صفحه" : "Waveform at the top"; }
 
     String sectionPermissions() { return fa ? "مجوزها" : "Permissions"; }
-    String permMic() { return fa ? "میکروفون و اعلان" : "Microphone & notifications"; }
-    String permMicSub() {
-        return fa ? "برای ضبط صدا و اعلان فعال‌بودن" : "To record audio and show the active notice";
-    }
+    String permMic() { return fa ? "میکروفون" : "Microphone"; }
+    String permMicSub() { return fa ? "فقط هنگام ضبط صدا" : "Only while recording"; }
     String permOverlay() { return fa ? "نمایش روی برنامه‌های دیگر" : "Display over other apps"; }
     String permOverlaySub() {
         return fa ? "برای دیده‌شدن دکمه روی همهٔ برنامه‌ها" : "So the button floats over every app";
@@ -108,10 +94,9 @@ final class Strings {
                     + "• نگه‌داشتن زبانه آن را بدون ضبط باز می‌کند؛ نگه‌داشتن هنگام ضبط، ضبط را لغو می‌کند.\n"
                     + "• زبانه را بکش تا جایش عوض شود؛ به سمت دیگر صفحه بکش تا لبه‌اش عوض شود.\n"
                     + "• مدل فقط هنگام ضبط بارگذاری و بعد از تبدیل متن از حافظه خارج می‌شود؛ در حالت بیکار هیچ انیمیشن و تایمری اجرا نمی‌شود.\n"
-                    + "• اگر کادر متنی فعال پیدا نشود، متن در حافظه کپی می‌شود تا خودت بچسبانی.\n"
+                    + "• اگر کادر فعال پیدا نشود، با روشن بودن کپی در کلیپ‌بورد می‌توانی متن را دستی بچسبانی.\n"
                     + "• پایان ضبط با صدا: در آخر گفته‌ات بگو «تمام» (قابل تغییر در تنظیمات گفتار) تا ضبط خودش تمام شود؛ خود «تمام» نوشته نمی‌شود. کلمهٔ کشیده هم عادی نوشته می‌شود: «سلاااام» ← سلام.\n"
-                    + "• اعلان ثابت را از تنظیمات «اعلان» می‌توانی کمینه/پنهان کنی؛ اندروید حذف کاملش را اجازه نمی‌دهد. اندازه، سمت، جای عمودی، تخت‌بودن و شفافیت زبانه هم در «دکمهٔ شناور» است.\n"
-                    + "• در مرحلهٔ ۳، اگر گزینه خاکستری بود: تنظیمات ← برنامه‌ها ← میکروفون شناور ← ⋮ ← «اجازه تنظیمات محدودشده».";
+                    + "• اعلان ثابت را از تنظیمات «اعلان» می‌توانی کمینه/پنهان کنی؛ اندروید حذف کاملش را اجازه نمی‌دهد. اندازه، سمت، جای عمودی، تخت‌بودن و شفافیت زبانه هم در «دکمهٔ شناور» است.";
         }
         return "• In any app, tap a text field, tap the slim tab at the screen edge, and speak. Words type live at the cursor; tap again to finish.\n"
                 + "• If you selected some text first, your dictation replaces just that part. If you moved the cursor back into the text, dictation replaces from the cursor to the end by default; switch to “Insert in place” under Text insertion to keep the tail.\n"
@@ -121,10 +106,9 @@ final class Strings {
                 + "• Long-press the tab to expand it without recording; long-press while recording to cancel.\n"
                 + "• Drag the tab to move it; drag it across the screen to switch edges.\n"
                 + "• The model loads only while recording and leaves memory afterwards; idle means no animation and no timers.\n"
-                + "• If no text field is focused, the transcript is copied so you can paste it.\n"
+                + "• If no text field is focused, enable clipboard copying to paste manually.\n"
                 + "• Stop by voice: end your dictation with “تمام” (changeable under Dictation) and recording stops by itself; the command is not written. Stretched words are normalized too: “soooo” → so.\n"
-                + "• The persistent notification can be made minimal/hidden under Notification; Android does not allow removing it entirely. Tab size, side, vertical position, flat mode and transparency live under Floating button.\n"
-                + "• If step 3 is greyed out: Settings → Apps → Floating Mic → ⋮ → “Allow restricted settings”.";
+                + "• The persistent notification can be made minimal/hidden under Notification; Android does not allow removing it entirely. Tab size, side, vertical position, flat mode and transparency live under Floating button.";
     }
     String footer() {
         return fa ? "صدا روی گوشی می‌ماند  •  TinyASR"
@@ -190,39 +174,9 @@ final class Strings {
     String notifAppSettings() { return fa ? "تنظیمات اعلان برنامه" : "App notification settings"; }
     String notifStopAction() { return fa ? "توقف" : "Stop"; }
     String sectionUpdate() { return fa ? "به‌روزرسانی" : "Updates"; }
-    String updateCheck() { return fa ? "بررسی به‌روزرسانی" : "Check for updates"; }
-    String updateSub(String version) {
-        return fa ? "نسخهٔ فعلی " + version + "؛ فقط با زدن این دکمه به اینترنت وصل می‌شود، گفتار همیشه آفلاین است"
-                : "Current version " + version + "; connects only when you tap, dictation stays offline";
-    }
-    String updateUrlLabel() { return fa ? "نشانی بررسی (GitHub Releases)" : "Update source (GitHub Releases)"; }
+    String updateCheck() { return fa ? "مشاهدهٔ نسخه‌ها در گیت‌هاب" : "View releases on GitHub"; }
     String save() { return fa ? "ذخیره" : "Save"; }
     String saved() { return fa ? "ذخیره شد" : "Saved"; }
-    String updateChecking() { return fa ? "در حال بررسی…" : "Checking…"; }
-    String updateLatest(String v) {
-        return fa ? "همین نسخهٔ آخر است (" + v + ")" : "You are on the latest version (" + v + ")";
-    }
-    String updateAvailable(String v) {
-        return fa ? "نسخهٔ " + v + " آماده است" : "Version " + v + " is available";
-    }
-    String updateDownload() { return fa ? "دانلود و نصب" : "Download & install"; }
-    String updateDownloading(int percent) {
-        return fa ? "در حال دانلود… " + faDigits(percent) + "٪"
-                : "Downloading… " + percent + "%";
-    }
-    String updateFailed(String err) {
-        return fa ? "بررسی به‌روزرسانی نشد: " + err : "Update check failed: " + err;
-    }
-    String updateDownloaded() {
-        return fa ? "دانلود شد؛ نصب را تأیید کن" : "Downloaded — confirm the install";
-    }
-    String updateNoApk() {
-        return fa ? "در این انتشار فایل APK پیدا نشد" : "No APK asset found in this release";
-    }
-    String installPermission() {
-        return fa ? "برای نصب، اجازهٔ «نصب برنامه‌های ناشناس» را به میکروفون شناور بده"
-                : "Allow “install unknown apps” for Floating Mic to install the update";
-    }
     String noFieldNoCopy() {
         return fa ? "کادر متنی پیدا نشد و کپی در حافظه خاموش است"
                 : "No text field found and clipboard copy is off";

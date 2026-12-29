@@ -11,9 +11,7 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 
 /**
@@ -100,6 +98,11 @@ public class InsertAccessibilityService extends AccessibilityService {
     // short freeze window started on mic touch-down so the collapse
     // event caused by the tap itself cannot overwrite the intent.
     private Snapshot tracked;
+
+    static void clearTrackedField() {
+        InsertAccessibilityService service = instance;
+        if (service != null) service.tracked = null;
+    }
     private long suspendTrackingUntilMs = 0;
     private static final long TRACKED_MAX_AGE_MS = 10 * 60 * 1000L;
 
@@ -364,7 +367,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         // tree walk + full snapshot per partial.
         if (l.node != null) {
             try {
-                if (l.node.refresh() && l.node.isEditable()
+                if (l.node.refresh() && isDictationField(l.node)
                         && eqPkg(l.node, l.field)) {
                     target = l.node;
                 }
@@ -455,6 +458,7 @@ public class InsertAccessibilityService extends AccessibilityService {
     private boolean pasteOverProvisional(AccessibilityNodeInfo node, Live l,
                                          InsertLogic.Result r,
                                          boolean emptyFinal) {
+        if (!ThemePrefs.copyClipboard(this)) return false;
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) return false;
         int provStart = l.selStart;
@@ -500,7 +504,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         Target acquired = null;
         if (l.node != null) {
             try {
-                if (l.node.refresh() && l.node.isEditable()
+                if (l.node.refresh() && isDictationField(l.node)
                         && eqPkg(l.node, l.field)) {
                     target = l.node;
                 }
@@ -566,6 +570,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         // and during the short freeze after mic touch-down (the tap's
         // own collapse event must not overwrite the intent).
         try {
+            if (!OverlayService.isRunning() || event.isPassword()) { tracked = null; return; }
             if (live != null) return;
             if (SystemClock.elapsedRealtime() < suspendTrackingUntilMs) return;
             int type = event.getEventType();
@@ -579,7 +584,8 @@ public class InsertAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo source = event.getSource();
             if (source == null) return;
             try {
-                if (!source.isEditable()) return;
+                if (source.isPassword()) { tracked = null; return; }
+                if (!isDictationField(source)) return;
                 CharSequence nodePkg = source.getPackageName();
                 if (nodePkg != null
                         && nodePkg.toString().equals(getPackageName())) return;
@@ -724,56 +730,17 @@ public class InsertAccessibilityService extends AccessibilityService {
         return found;
     }
 
-    private AccessibilityNodeInfo findTarget(AccessibilityNodeInfo root) {
-        AccessibilityNodeInfo focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        if (focused != null && focused.isEditable()) return focused;
-        if (focused != null) focused.recycle();
-
-        // BFS fallback, best candidate wins: focused editable, then one
-        // holding a selection, then one with a known cursor, then the
-        // first visible editable. (Plain "first editable" could pick a
-        // search box above the real message field.)
-        AccessibilityNodeInfo best = null;
-        int bestTier = Integer.MAX_VALUE;
-        Deque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
-        queue.add(AccessibilityNodeInfo.obtain(root));
-        while (!queue.isEmpty()) {
-            AccessibilityNodeInfo node = queue.poll();
-            if (node.isEditable() && node.isEnabled() && node.isVisibleToUser()) {
-                int tier;
-                if (node.isFocused()) {
-                    tier = 0;
-                } else if (node.getTextSelectionEnd()
-                        > node.getTextSelectionStart()
-                        && node.getTextSelectionStart() >= 0) {
-                    tier = 1;
-                } else if (node.getTextSelectionStart() >= 0) {
-                    tier = 2;
-                } else {
-                    tier = 3;
-                }
-                if (tier < bestTier) {
-                    if (best != null) best.recycle();
-                    best = AccessibilityNodeInfo.obtain(node);
-                    bestTier = tier;
-                    if (tier == 0) {
-                        drain(queue);
-                        node.recycle();
-                        return best;
-                    }
-                }
-            }
-            for (int i = 0; i < node.getChildCount(); i++) {
-                AccessibilityNodeInfo child = node.getChild(i);
-                if (child != null) queue.add(child);
-            }
-            node.recycle();
-        }
-        return best;
+    private boolean isDictationField(AccessibilityNodeInfo node) {
+        return node.isFocused() && node.isEditable() && node.isEnabled()
+                && node.isVisibleToUser() && !node.isPassword();
     }
 
-    private void drain(Deque<AccessibilityNodeInfo> queue) {
-        while (!queue.isEmpty()) queue.poll().recycle();
+    private AccessibilityNodeInfo findTarget(AccessibilityNodeInfo root) {
+        AccessibilityNodeInfo focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (focused == null) return null;
+        if (isDictationField(focused)) return focused;
+        focused.recycle();
+        return null;
     }
 
     private boolean insertInto(AccessibilityNodeInfo node, String text,
@@ -825,6 +792,7 @@ public class InsertAccessibilityService extends AccessibilityService {
 
         // 2) Fallback: restore the exact selection, then clipboard + paste.
         //    Paste natively replaces a selection / inserts at the cursor.
+        if (!ThemePrefs.copyClipboard(this)) return false;
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
             setSelection(node, range[0], range[1]);

@@ -31,25 +31,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.ArrayList;
-import java.util.List;
 
-/**
- * Settings screen, Material You style: dynamic colour on Android 12+
- * (tonal fallback below that, dark palette when the system is dark),
- * grouped list cards, segmented buttons, one filled primary button.
- * Plain and quiet like Google's own settings — no gradients, no glow.
- *
- * Motion is spring-based ({@link SpringCurve}) and interaction-only:
- * a short staggered entrance, the segmented indicator slide, and a
- * small press settle on selectable cards. Nothing loops or idles.
- *
- * App language (fa RTL / en LTR) and dictation language (fa / en model)
- * are independent toggles, both persisted in {@link ThemePrefs}.
- */
+/** Offline dictation dashboard. All three pages share a single service and preferences. */
 public class MainActivity extends Activity {
 
-    /** Material You tonal palette, resolved per system theme/dynamic colour. */
     private static final class Palette {
         int bg, card, container, primary, onPrimary, primaryContainer,
                 onPrimaryContainer, text, sub, outline, divider;
@@ -66,14 +51,15 @@ public class MainActivity extends Activity {
     private final LinearLayout[] themeCards = new LinearLayout[2];
     private final TextView[] themeRadios = new TextView[2];
     private final FloatingMicView[] themePreviews = new FloatingMicView[2];
-    private TextView updateStatus;
-    private Button updateActionButton;
-    private String pendingUpdateUrl;
-    private java.io.File downloadedUpdate;
+    private int page;
+    private TextView state, hint;
+    private LinearLayout pages;
+    private SegmentedControl tabs;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) page = savedInstanceState.getInt("page");
         buildUi(true);
     }
 
@@ -83,48 +69,20 @@ public class MainActivity extends Activity {
         boolean dark = (getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         Palette pal = new Palette();
-        if (Build.VERSION.SDK_INT >= 31) {
-            // Material You dynamic colour, straight from the system.
-            pal.bg = sys(dark ? android.R.color.system_neutral1_900
-                    : android.R.color.system_neutral1_50);
-            pal.card = sys(dark ? android.R.color.system_neutral1_800
-                    : android.R.color.system_neutral1_0);
-            pal.container = sys(dark ? android.R.color.system_neutral2_800
-                    : android.R.color.system_accent2_50);
-            pal.primary = sys(dark ? android.R.color.system_accent1_200
-                    : android.R.color.system_accent1_600);
-            pal.onPrimary = sys(dark ? android.R.color.system_accent1_800
-                    : android.R.color.system_accent1_0);
-            pal.primaryContainer = sys(dark ? android.R.color.system_accent1_700
-                    : android.R.color.system_accent1_100);
-            pal.onPrimaryContainer = sys(dark ? android.R.color.system_accent1_100
-                    : android.R.color.system_accent1_900);
-            pal.text = sys(dark ? android.R.color.system_neutral1_100
-                    : android.R.color.system_neutral1_900);
-            pal.sub = sys(dark ? android.R.color.system_neutral1_300
-                    : android.R.color.system_neutral1_700);
-            pal.outline = sys(dark ? android.R.color.system_neutral2_600
-                    : android.R.color.system_neutral2_200);
-            pal.divider = sys(dark ? android.R.color.system_neutral2_800
-                    : android.R.color.system_neutral2_100);
-        } else if (dark) {
-            pal.bg = 0xFF131314; pal.card = 0xFF1E1F20; pal.container = 0xFF282A2C;
-            pal.primary = 0xFFA8C7FA; pal.onPrimary = 0xFF062E6F;
-            pal.primaryContainer = 0xFF0842A0; pal.onPrimaryContainer = 0xFFD3E3FD;
-            pal.text = 0xFFE3E3E3; pal.sub = 0xFFC4C7C5;
-            pal.outline = 0xFF444746; pal.divider = 0xFF2E3032;
+        if (dark) {
+            pal.bg = 0xFF0D1016; pal.card = 0xFF191E27; pal.container = 0xFF10151D;
+            pal.primary = 0xFF72EAC6; pal.onPrimary = 0xFF082C24;
+            pal.primaryContainer = 0xFF173C37; pal.onPrimaryContainer = 0xFF95F4D5;
+            pal.text = 0xFFF1F5FA; pal.sub = 0xFFADB8C7;
+            pal.outline = 0xFF475361; pal.divider = 0xFF2A323E;
         } else {
-            pal.bg = 0xFFF0F4F9; pal.card = 0xFFFFFFFF; pal.container = 0xFFE9EEF6;
-            pal.primary = 0xFF0B57D0; pal.onPrimary = 0xFFFFFFFF;
-            pal.primaryContainer = 0xFFD3E3FD; pal.onPrimaryContainer = 0xFF041E49;
-            pal.text = 0xFF1F1F1F; pal.sub = 0xFF444746;
-            pal.outline = 0xFFC4C7C5; pal.divider = 0xFFE1E6EE;
+            pal.bg = 0xFFF2F5F6; pal.card = Color.WHITE; pal.container = 0xFFEEF2F4;
+            pal.primary = 0xFF006C58; pal.onPrimary = Color.WHITE;
+            pal.primaryContainer = 0xFFD8F6EC; pal.onPrimaryContainer = 0xFF005643;
+            pal.text = 0xFF14232A; pal.sub = 0xFF51626C;
+            pal.outline = 0xFF87999F; pal.divider = 0xFFDCE5E8;
         }
         return pal;
-    }
-
-    private int sys(int colorRes) {
-        return getResources().getColor(colorRes, getTheme());
     }
 
     // ---------- building the screen ----------
@@ -139,118 +97,130 @@ public class MainActivity extends Activity {
             int flags = getWindow().getDecorView().getSystemUiVisibility();
             boolean lightBg = !isDark(p.bg);
             getWindow().getDecorView().setSystemUiVisibility(lightBg
-                    ? flags | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                    : flags & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+                    ? flags | (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+                    : flags & ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
         }
 
         int scrollY = scroll != null ? scroll.getScrollY() : 0;
-        List<View> entrance = new ArrayList<>();
-
+        LinearLayout shell = column();
+        shell.setBackgroundColor(p.bg);
+        shell.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        shell.setPadding(dp(16), dp(10), dp(16), 0);
+        shell.addView(makeHeader(), wrap());
+        tabs = new SegmentedControl(this);
+        tabs.configure(new String[]{rtl ? "خانه" : "Home", s.sectionDictation(),
+                        rtl ? "تنظیمات" : "Settings"}, page, rtl,
+                p.card, p.primary, p.onPrimary, p.sub, p.divider, this::showPage);
+        LinearLayout.LayoutParams nav = new LinearLayout.LayoutParams(-1, dp(48));
+        nav.setMargins(0, dp(12), 0, dp(4));
+        shell.addView(tabs, nav);
         scroll = new ScrollView(this);
-        scroll.setBackgroundColor(p.bg);
-        scroll.setFillViewport(true);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        root.setPadding(dp(20), dp(16), dp(20), dp(28));
-        scroll.addView(root, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        scroll.setVerticalScrollBarEnabled(false);
+        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        pages = column();
+        pages.setPadding(0, dp(12), 0, dp(28));
+        scroll.addView(pages);
+        LinearLayout home = column(), speech = column(), settings = column();
+        pages.addView(home); pages.addView(speech); pages.addView(settings);
+        home.addView(makeDashboard());
+        home.addView(sectionLabel(s.sectionStyle()));
+        LinearLayout styles = new LinearLayout(this);
+        styles.setBaselineAligned(false);
+        styles.addView(makeThemeCard(0, ThemePrefs.THEME_EDGE, s.themeEdge(), s.themeEdgeSub()),
+                new LinearLayout.LayoutParams(0, -1, 1));
+        styles.addView(new View(this), new LinearLayout.LayoutParams(dp(10), 1));
+        styles.addView(makeThemeCard(1, ThemePrefs.THEME_ISLAND, s.themeIsland(), s.themeIslandSub()),
+                new LinearLayout.LayoutParams(0, -1, 1));
+        home.addView(styles);
+        home.addView(sectionLabel(rtl ? "جای دکمه و ظاهر آن" : "Position & appearance"));
+        home.addView(makeEdgeSettingsCard());
+        speech.addView(makeLanguageCard());
+        speech.addView(sectionLabel(s.sectionInsert()));
+        speech.addView(makeDictationCard());
+        speech.addView(sectionLabel(s.helpTitle()));
+        speech.addView(makeHelpCard());
+        settings.addView(sectionLabel(s.sectionPermissions()));
+        settings.addView(makePermissionsCard());
+        settings.addView(sectionLabel(s.sectionLanguage()));
+        settings.addView(makeUiLanguageCard());
+        settings.addView(sectionLabel(s.sectionNotification()));
+        settings.addView(makeNotificationCard());
+        settings.addView(sectionLabel(s.sectionUpdate()));
+        LinearLayout releases = groupCard();
+        releases.addView(actionRow(s.updateCheck(), v -> openReleases()));
+        settings.addView(releases);
+        TextView footer = text(s.footer() + "\n" + s.versionLabel(currentVersion(),
+                !ThemePrefs.hasEnglishModel(this)), 12, p.sub, false);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(0, dp(18), 0, 0);
+        settings.addView(footer);
+        setContentView(shell);
+        showPage(page);
+        refreshStatus();
+        if (!animateEntrance) scroll.post(() -> scroll.scrollTo(0, scrollY));
+    }
 
-        View header = makeHeader();
-        root.addView(header);
-        entrance.add(header);
+    private LinearLayout column() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
 
-        TextView title = text(s.appName(), 30, p.text, true);
-        LinearLayout.LayoutParams titleLp = wrap();
-        titleLp.setMargins(0, dp(20), 0, 0);
-        root.addView(title, titleLp);
-        entrance.add(title);
+    private void showPage(int index) {
+        page = index;
+        dismissEditor();
+        for (int i = 0; i < pages.getChildCount(); i++) {
+            pages.getChildAt(i).setVisibility(i == index ? View.VISIBLE : View.GONE);
+        }
+        scroll.scrollTo(0, 0);
+        pages.setAlpha(0.55f);
+        pages.animate().alpha(1).setDuration(160).start();
+    }
 
-        TextView tagline = text(s.tagline(), 14, p.sub, false);
-        tagline.setLineSpacing(dp(4), 1f);
-        LinearLayout.LayoutParams tagLp = wrap();
-        tagLp.setMargins(0, dp(6), 0, dp(24));
-        root.addView(tagline, tagLp);
-        entrance.add(tagline);
+    private void dismissEditor() {
+        View focus = getCurrentFocus();
+        if (focus instanceof EditText) {
+            getSystemService(android.view.inputmethod.InputMethodManager.class)
+                    .hideSoftInputFromWindow(focus.getWindowToken(), 0);
+            focus.clearFocus();
+        }
+    }
 
+    @Override protected void onSaveInstanceState(Bundle out) {
+        out.putInt("page", page);
+        super.onSaveInstanceState(out);
+    }
+
+    @Override public void onBackPressed() {
+        if (page == 0) super.onBackPressed();
+        else tabs.select(0, true);
+    }
+
+    private View makeDashboard() {
+        LinearLayout card = column();
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF163F40, 0xFF12292F, 0xFF20243D});
+        bg.setCornerRadius(dp(24));
+        card.setBackground(bg);
+        state = text("", 20, Color.WHITE, true);
+        state.setGravity(Gravity.CENTER);
+        card.addView(state);
+        card.addView(new VoiceMark(this), new LinearLayout.LayoutParams(-1, dp(82)));
+        hint = text("", 13, 0xFFD1E5E6, false);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, 0, 0, dp(14));
+        card.addView(hint);
         toggleButton = new Button(this);
         toggleButton.setTextSize(16);
         toggleButton.setTypeface(Typeface.DEFAULT_BOLD);
         toggleButton.setAllCaps(false);
-        toggleButton.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(56));
-        toggleLp.setMargins(0, 0, 0, dp(8));
-        toggleButton.setLayoutParams(toggleLp);
+        toggleButton.setStateListAnimator(null);
+        toggleButton.setMinHeight(dp(50));
         toggleButton.setOnClickListener(v -> toggleService());
-        root.addView(toggleButton);
-        entrance.add(toggleButton);
-
-        View language = makeLanguageCard();
-        root.addView(sectionLabel(s.sectionLanguage()));
-        root.addView(language);
-        entrance.add(language);
-
-        root.addView(sectionLabel(s.sectionStyle()));
-        View edgeCard = makeThemeCard(0, ThemePrefs.THEME_EDGE, s.themeEdge(), s.themeEdgeSub());
-        View islandCard = makeThemeCard(1, ThemePrefs.THEME_ISLAND, s.themeIsland(), s.themeIslandSub());
-        root.addView(edgeCard);
-        root.addView(islandCard);
-        entrance.add(edgeCard);
-        entrance.add(islandCard);
-        View edgeSettings = makeEdgeSettingsCard();
-        root.addView(edgeSettings);
-        entrance.add(edgeSettings);
-
-        root.addView(sectionLabel(s.sectionDictation()));
-        View dictation = makeDictationCard();
-        root.addView(dictation);
-        entrance.add(dictation);
-
-        root.addView(sectionLabel(s.sectionNotification()));
-        View notification = makeNotificationCard();
-        root.addView(notification);
-        entrance.add(notification);
-
-        root.addView(sectionLabel(s.sectionUpdate()));
-        View update = makeUpdateCard();
-        root.addView(update);
-        entrance.add(update);
-
-        root.addView(sectionLabel(s.sectionPermissions()));
-        View permissions = makePermissionsCard();
-        root.addView(permissions);
-        entrance.add(permissions);
-
-        View help = makeHelpCard();
-        root.addView(help);
-        entrance.add(help);
-
-        TextView footer = text(s.footer() + "\n" + s.versionLabel(
-                UpdateManager.currentVersion(this),
-                !ThemePrefs.hasEnglishModel(this)), 12, p.sub, false);
-        footer.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams footLp = wrap();
-        footLp.setMargins(0, dp(20), 0, 0);
-        root.addView(footer, footLp);
-
-        setContentView(scroll);
-        refreshStatus();
-        if (scrollY > 0) scroll.post(() -> scroll.scrollTo(0, scrollY));
-
-        if (animateEntrance) {
-            // One short spring stagger on open; nothing after that.
-            for (int i = 0; i < entrance.size(); i++) {
-                View v = entrance.get(i);
-                v.setAlpha(0f);
-                v.setTranslationY(dp(14));
-                v.animate().alpha(1f).translationY(0f)
-                        .setStartDelay(i * 45L)
-                        .setDuration(420)
-                        .setInterpolator(t -> SpringCurve.SOFT.value(t))
-                        .start();
-            }
-        }
+        card.addView(toggleButton, wrap());
+        return card;
     }
 
     private static boolean isDark(int color) {
@@ -275,8 +245,9 @@ public class MainActivity extends Activity {
         mark.addView(logo, logoLp);
         bar.addView(mark, new LinearLayout.LayoutParams(dp(46), dp(46)));
 
-        View spacer = new View(this);
-        bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView title = text(s.appName(), 19, p.text, true);
+        title.setPadding(dp(10), 0, dp(10), 0);
+        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
 
         TextView chip = text(s.offline(), 12, p.onPrimaryContainer, true);
         chip.setGravity(Gravity.CENTER);
@@ -287,7 +258,7 @@ public class MainActivity extends Activity {
     }
 
     private View sectionLabel(String label) {
-        TextView t = text(label, 13, p.primary, true);
+        TextView t = text(label, 16, p.text, true);
         LinearLayout.LayoutParams lp = wrap();
         lp.setMargins(dp(6), dp(18), dp(6), dp(8));
         t.setLayoutParams(lp);
@@ -298,7 +269,7 @@ public class MainActivity extends Activity {
     private LinearLayout groupCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(p.card, 28, 0, 0));
+        card.setBackground(rounded(p.card, 20, p.divider, 1));
         card.setPadding(0, dp(6), 0, dp(6));
         LinearLayout.LayoutParams lp = wrap();
         card.setLayoutParams(lp);
@@ -317,7 +288,7 @@ public class MainActivity extends Activity {
 
     // ---------- language card ----------
 
-    private View makeLanguageCard() {
+    private View makeUiLanguageCard() {
         LinearLayout card = groupCard();
         card.addView(languageRow(s.uiLanguage(), s.uiLanguageSub(),
                 ThemePrefs.uiLang(this), lang -> {
@@ -330,7 +301,11 @@ public class MainActivity extends Activity {
                     scroll.animate().alpha(1f).setDuration(260)
                             .setInterpolator(t -> SpringCurve.SETTLE.value(t)).start();
                 }));
-        card.addView(divider());
+        return card;
+    }
+
+    private View makeLanguageCard() {
+        LinearLayout card = groupCard();
         if (ThemePrefs.hasEnglishModel(this)) {
             card.addView(languageRow(s.dictationLanguage(), s.faEnSub(),
                     ThemePrefs.modelLang(this), lang -> {
@@ -368,14 +343,17 @@ public class MainActivity extends Activity {
         row.setPadding(dp(20), dp(14), dp(20), dp(16));
 
         row.addView(text(title, 16, p.text, false));
-        TextView d = text(sub, 13, p.sub, false);
-        d.setPadding(0, dp(2), 0, dp(12));
-        d.setLineSpacing(dp(3), 1f);
-        row.addView(d);
+        if (!sub.isEmpty()) {
+            TextView d = text(sub, 13, p.sub, false);
+            d.setPadding(0, dp(2), 0, 0);
+            d.setLineSpacing(dp(3), 1f);
+            row.addView(d);
+        }
+        row.addView(new View(this), new LinearLayout.LayoutParams(1, dp(10)));
 
         SegmentedControl seg = new SegmentedControl(this);
         seg.configure(first, second, selected, rtl,
-                p.container, p.primaryContainer, p.onPrimaryContainer, p.sub, p.outline,
+                p.container, p.primaryContainer, p.onPrimaryContainer, p.sub, p.divider,
                 listener::onIndex);
         row.addView(seg, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
@@ -386,9 +364,8 @@ public class MainActivity extends Activity {
 
     private View makeThemeCard(int index, final int theme, String title, String desc) {
         LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(10), dp(12), dp(10), dp(12));
         card.setClickable(true);
         card.setFocusable(true);
         card.setContentDescription(title);
@@ -396,34 +373,27 @@ public class MainActivity extends Activity {
             pressSettle(v);
             selectTheme(theme);
         });
-        LinearLayout.LayoutParams lp = wrap();
-        lp.setMargins(0, 0, 0, dp(10));
-        card.setLayoutParams(lp);
         themeCards[index] = card;
-
-        TextView radio = text("", 14, p.onPrimary, true);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView radio = text("", 12, p.onPrimary, true);
         radio.setGravity(Gravity.CENTER);
-        card.addView(radio, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        head.addView(radio, new LinearLayout.LayoutParams(dp(20), dp(20)));
         themeRadios[index] = radio;
-
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setPadding(dp(12), 0, dp(12), 0);
-        texts.addView(text(title, 16, p.text, false));
-        TextView d = text(desc, 13, p.sub, false);
-        d.setPadding(0, dp(3), 0, 0);
-        d.setLineSpacing(dp(3), 1f);
-        texts.addView(d);
-        card.addView(texts, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-
+        TextView name = text(title, 14, p.text, true);
+        name.setPaddingRelative(dp(6), 0, 0, 0);
+        head.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(head);
         FloatingMicView preview = new FloatingMicView(this);
         preview.setEdgeStyle(ThemePrefs.flatTab(this),
                 ThemePrefs.edgeOpacity(this), ThemePrefs.edgeSize(this));
         preview.setPreview(theme, true);
         preview.setLanguage(rtl);
         preview.setContentDescription(title);
-        card.addView(preview, new LinearLayout.LayoutParams(dp(118), dp(60)));
+        card.addView(preview, new LinearLayout.LayoutParams(-1, dp(62)));
+        TextView caption = text(desc, 12, p.sub, false);
+        caption.setGravity(Gravity.CENTER);
+        card.addView(caption);
         themePreviews[index] = preview;
         return card;
     }
@@ -443,10 +413,11 @@ public class MainActivity extends Activity {
         int[] themes = {ThemePrefs.THEME_EDGE, ThemePrefs.THEME_ISLAND};
         for (int i = 0; i < 2; i++) {
             boolean on = themes[i] == selected;
+            themeCards[i].setSelected(on);
             themeCards[i].setBackground(ripple(
-                    rounded(on ? p.primaryContainer : p.card, 28,
-                            on ? p.primary : 0, on ? 2 : 0),
-                    28, withAlpha(p.primary, 40)));
+                    rounded(on ? p.primaryContainer : p.card, 18,
+                            on ? p.primary : p.divider, 1),
+                    18, withAlpha(p.primary, 40)));
             TextView radio = themeRadios[i];
             if (on) {
                 radio.setText("✓");
@@ -499,8 +470,8 @@ public class MainActivity extends Activity {
         sw.setChecked(checked);
         sw.setContentDescription(title);
         if (Build.VERSION.SDK_INT >= 23) {
-            sw.setThumbTintList(ColorStateList.valueOf(p.primary));
-            sw.setTrackTintList(ColorStateList.valueOf(p.primaryContainer));
+            sw.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{p.primary, p.sub}));
+            sw.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{p.primaryContainer, p.divider}));
         }
         sw.setOnCheckedChangeListener((v, on) -> listener.onBool(on));
         row.addView(sw);
@@ -564,14 +535,14 @@ public class MainActivity extends Activity {
         }
         SegmentedControl seg = new SegmentedControl(this);
         seg.configure(options, selected, rtl,
-                p.container, p.primaryContainer, p.onPrimaryContainer, p.sub, p.outline,
+                p.container, p.primaryContainer, p.onPrimaryContainer, p.sub, p.divider,
                 listener::onIndex);
         row.addView(seg, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
         return row;
     }
 
-    private View editRow(String title, String value, boolean url,
+    private View editRow(String title, String value,
                          TextListener listener) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
@@ -591,10 +562,7 @@ public class MainActivity extends Activity {
         edit.setBackground(rounded(p.container, 14, 0, 0));
         edit.setPadding(dp(14), dp(10), dp(14), dp(10));
         edit.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        edit.setInputType(url
-                ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI
-                : InputType.TYPE_CLASS_TEXT);
-        if (url) edit.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        edit.setInputType(InputType.TYPE_CLASS_TEXT);
         edit.setContentDescription(title);
         line.addView(edit, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -607,7 +575,7 @@ public class MainActivity extends Activity {
                 999, withAlpha(p.primary, 50)));
         LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(44));
-        saveLp.setMargins(dp(10), 0, 0, 0);
+        saveLp.setMarginStart(dp(10));
         save.setLayoutParams(saveLp);
         save.setOnClickListener(v -> {
             listener.onText(edit.getText().toString());
@@ -710,7 +678,7 @@ public class MainActivity extends Activity {
                 on -> ThemePrefs.setAutoStopEnabled(this, on)));
         card.addView(divider());
         card.addView(editRow(s.autoStopWord(),
-                ThemePrefs.autoStopCommand(this), false,
+                ThemePrefs.autoStopCommand(this),
                 value -> ThemePrefs.setAutoStopCommand(this, value)));
         card.addView(divider());
         card.addView(switchRow(s.elongated(), s.elongatedSub(),
@@ -750,107 +718,29 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    // ---------- in-app update (GitHub Releases) ----------
-
-    private View makeUpdateCard() {
-        LinearLayout card = groupCard();
-        LinearLayout inner = new LinearLayout(this);
-        inner.setOrientation(LinearLayout.VERTICAL);
-        inner.setPadding(dp(20), dp(14), dp(20), dp(8));
-        inner.addView(text(s.updateCheck(), 16, p.text, false));
-        TextView sub = text(s.updateSub(UpdateManager.currentVersion(this)),
-                13, p.sub, false);
-        sub.setPadding(0, dp(2), 0, dp(12));
-        sub.setLineSpacing(dp(3), 1f);
-        inner.addView(sub);
-        updateStatus = text("", 14, p.primary, true);
-        updateStatus.setVisibility(View.GONE);
-        inner.addView(updateStatus);
-        updateActionButton = new Button(this);
-        updateActionButton.setText(s.updateCheck());
-        updateActionButton.setTextSize(15);
-        updateActionButton.setAllCaps(false);
-        updateActionButton.setTextColor(p.onPrimary);
-        updateActionButton.setBackground(ripple(
-                rounded(p.primary, 999, 0, 0), 999, withAlpha(p.onPrimary, 60)));
-        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(50));
-        btnLp.setMargins(0, dp(10), 0, dp(6));
-        updateActionButton.setLayoutParams(btnLp);
-        updateActionButton.setOnClickListener(v -> onUpdateButton());
-        inner.addView(updateActionButton);
-        card.addView(inner);
-        card.addView(divider());
-        card.addView(editRow(s.updateUrlLabel(), ThemePrefs.updateUrl(this), true,
-                value -> ThemePrefs.setUpdateUrl(this, value)));
-        return card;
+    private String currentVersion() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) { return "–"; }
     }
 
-    private void onUpdateButton() {
-        if (downloadedUpdate != null && downloadedUpdate.exists()) {
-            if (!UpdateManager.install(this, downloadedUpdate)) {
-                Toast.makeText(this, s.installPermission(), Toast.LENGTH_LONG).show();
-            }
-            return;
+    private void openReleases() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://github.com/Miladmi1994/FloatingMic/releases")));
+        } catch (android.content.ActivityNotFoundException e) {
+            Toast.makeText(this, rtl ? "مرورگر پیدا نشد" : "No browser available", Toast.LENGTH_SHORT).show();
         }
-        if (pendingUpdateUrl != null) {
-            downloadUpdate(pendingUpdateUrl);
-            return;
-        }
-        updateActionButton.setEnabled(false);
-        updateStatus.setVisibility(View.VISIBLE);
-        updateStatus.setText(s.updateChecking());
-        UpdateManager.check(this, ThemePrefs.updateUrl(this),
-                new UpdateManager.CheckCallback() {
-                    @Override
-                    public void onResult(boolean newer, String version,
-                                         String apkUrl, String assetName) {
-                        updateActionButton.setEnabled(true);
-                        if (apkUrl == null) {
-                            updateStatus.setText(s.updateNoApk());
-                        } else if (!newer) {
-                            updateStatus.setText(s.updateLatest(
-                                    UpdateManager.currentVersion(MainActivity.this)));
-                        } else {
-                            pendingUpdateUrl = apkUrl;
-                            updateStatus.setText(s.updateAvailable(version));
-                            updateActionButton.setText(s.updateDownload());
-                        }
-                    }
-
-                    @Override
-                    public void onError(String message) {
-                        updateActionButton.setEnabled(true);
-                        updateStatus.setText(s.updateFailed(message));
-                    }
-                });
     }
 
-    private void downloadUpdate(String apkUrl) {
-        updateActionButton.setEnabled(false);
-        updateStatus.setText(s.updateDownloading(0));
-        UpdateManager.download(this, apkUrl, new UpdateManager.DownloadCallback() {
-            @Override public void onProgress(int percent) {
-                updateStatus.setText(s.updateDownloading(percent));
-            }
-
-            @Override public void onDone(java.io.File apk) {
-                downloadedUpdate = apk;
-                pendingUpdateUrl = null;
-                updateActionButton.setEnabled(true);
-                updateActionButton.setText(s.updateDownload());
-                updateStatus.setText(s.updateDownloaded());
-                if (!UpdateManager.install(MainActivity.this, apk)) {
-                    Toast.makeText(MainActivity.this,
-                            s.installPermission(), Toast.LENGTH_LONG).show();
-                }
-            }
-
-            @Override public void onError(String message) {
-                updateActionButton.setEnabled(true);
-                updateStatus.setText(s.updateFailed(message));
-            }
-        });
+    private void explainInsertion() {
+        Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+        if (hasAccessibility()) { startActivity(intent); return; }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(s.permInsert())
+                .setMessage(rtl ? "برای تایپ مستقیم، سرویس دسترسی‌پذیری می‌تواند محتوای پنجره‌ها را ببیند. برنامه متن کادر فعال، محل نشانگر و انتخاب را روی گوشی پردازش می‌کند و متن گفتار را در آن می‌نویسد. این دسترسی اختیاری است. برای استفاده بدون آن، کپی در کلیپ‌بورد را در بخش گفتار فعال کن."
+                        : "Accessibility can access window contents. Floating Mic processes the focused field’s text, cursor and selection on this device to insert dictation. This is optional. To paste manually instead, enable clipboard copying under Dictation.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(rtl ? "ادامه به تنظیمات" : "Open settings", (d, which) -> startActivity(intent)).show();
     }
 
     // ---------- permissions ----------
@@ -862,7 +752,7 @@ public class MainActivity extends Activity {
         card.addView(permissionRow(1, s.permOverlay(), s.permOverlaySub(), v -> requestOverlay()));
         card.addView(divider());
         card.addView(permissionRow(2, s.permInsert(), s.permInsertSub(), v ->
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+                explainInsertion()));
         return card;
     }
 
@@ -926,7 +816,7 @@ public class MainActivity extends Activity {
             pill.setTextColor(p.onPrimaryContainer);
             pill.setBackground(rounded(p.primaryContainer, 999, 0, 0));
         } else {
-            pill.setText(s.needed());
+            pill.setText(index == 2 ? (rtl ? "اختیاری" : "Optional") : s.needed());
             pill.setTextColor(p.sub);
             pill.setBackground(rounded(0x00000000, 999, p.outline, 1));
         }
@@ -936,15 +826,25 @@ public class MainActivity extends Activity {
 
     private View makeHelpCard() {
         LinearLayout card = groupCard();
-        LinearLayout inner = new LinearLayout(this);
-        inner.setOrientation(LinearLayout.VERTICAL);
-        inner.setPadding(dp(20), dp(14), dp(20), dp(16));
-        inner.addView(text(s.helpTitle(), 16, p.text, false));
-        TextView help = text(s.helpBody(), 13, p.sub, false);
-        help.setLineSpacing(dp(5), 1f);
-        help.setPadding(0, dp(8), 0, 0);
-        inner.addView(help);
-        card.addView(inner);
+        String[] tips = s.helpBody().split("\\n");
+        String[] topics = rtl ? new String[]{"شروع و پایان ضبط", "درج و جایگزینی متن", "ایموجی و نشانه‌گذاری", "کنترل دکمه", "پردازش و کپی متن", "فرمان توقف و اعلان"}
+                : new String[]{"Start and stop", "Editing text", "Emoji & punctuation", "Button gestures", "Processing & clipboard", "Voice stop & notifications"};
+        int[] starts = {0, 1, 2, 5, 7, 9, tips.length};
+        for (int i = 0; i < topics.length; i++) {
+            if (i > 0) card.addView(divider());
+            String body = android.text.TextUtils.join("\n\n", java.util.Arrays.copyOfRange(tips, starts[i], starts[i+1]));
+            TextView detail = text(body, 14, p.sub, false);
+            detail.setPadding(dp(18), 0, dp(18), dp(14));
+            detail.setLineSpacing(dp(4), 1f);
+            detail.setVisibility(View.GONE);
+            card.addView(actionRow(topics[i], v -> {
+                boolean open = detail.getVisibility() == View.GONE;
+                detail.setVisibility(open ? View.VISIBLE : View.GONE);
+                LinearLayout row = (LinearLayout) v;
+                row.getChildAt(row.getChildCount()-1).setRotation(open ? (rtl ? -90 : 90) : 0);
+            }));
+            card.addView(detail);
+        }
         return card;
     }
 
@@ -952,6 +852,7 @@ public class MainActivity extends Activity {
 
     private TextView text(String value, int sp, int color, boolean bold) {
         TextView t = new TextView(this);
+        t.setTextDirection(rtl ? View.TEXT_DIRECTION_FIRST_STRONG_RTL : View.TEXT_DIRECTION_FIRST_STRONG_LTR);
         t.setText(value);
         t.setTextSize(sp);
         t.setTextColor(color);
@@ -1014,17 +915,13 @@ public class MainActivity extends Activity {
         renderPermission(1, hasOverlay());
         renderPermission(2, hasAccessibility());
 
-        if (OverlayService.isRunning()) {
-            toggleButton.setText(s.stopButton());
-            toggleButton.setTextColor(p.onPrimaryContainer);
-            toggleButton.setBackground(ripple(
-                    rounded(p.primaryContainer, 999, 0, 0), 999, withAlpha(p.primary, 50)));
-        } else {
-            toggleButton.setText(s.startButton());
-            toggleButton.setTextColor(p.onPrimary);
-            toggleButton.setBackground(ripple(
-                    rounded(p.primary, 999, 0, 0), 999, withAlpha(p.onPrimary, 60)));
-        }
+        boolean on = OverlayService.isRunning();
+        state.setText(on ? s.running() : (rtl ? "دکمهٔ شناور خاموش است" : "Floating button is off"));
+        hint.setText(on ? (rtl ? "برای ضبط، روی زبانهٔ کنار صفحه بزن" : "Tap the edge tab to start recording") : s.tagline());
+        toggleButton.setText(on ? s.stopButton() : s.startButton());
+        toggleButton.setTextColor(on ? 0xFFFFCDC7 : 0xFF082C24);
+        toggleButton.setBackground(ripple(rounded(on ? 0xFF513239 : 0xFF72EAC6, 15, 0, 0),
+                15, withAlpha(Color.WHITE, 55)));
     }
 
     /** Theme/language changes apply to the running overlay immediately. */
@@ -1047,11 +944,18 @@ public class MainActivity extends Activity {
     private boolean hasAccessibility() {
         String enabled = Settings.Secure.getString(getContentResolver(),
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        return enabled != null && enabled.contains(getPackageName());
+        if (enabled == null) return false;
+        android.content.ComponentName expected = new android.content.ComponentName(this, InsertAccessibilityService.class);
+        for (String id : enabled.split(":")) {
+            if (expected.equals(android.content.ComponentName.unflattenFromString(id))) return true;
+        }
+        return false;
     }
 
     private void requestMic() {
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (hasMic()) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        } else if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{
                     Manifest.permission.RECORD_AUDIO,
                     Manifest.permission.POST_NOTIFICATIONS}, 1);

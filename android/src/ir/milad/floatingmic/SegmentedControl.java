@@ -52,8 +52,6 @@ final class SegmentedControl extends View {
                    int track, int indicator, int selectedText, int text, int outline,
                    Listener listener) {
         labels = options;
-        String first = options[0];
-        String second = options.length > 1 ? options[1] : "";
         selected = selectedIndex;
         slide = selectedIndex;
         this.rtl = rtl;
@@ -63,7 +61,7 @@ final class SegmentedControl extends View {
         textColor = text;
         outlineColor = outline;
         this.listener = listener;
-        setContentDescription(first + " / " + second);
+        setContentDescription(labels[selected]);
         invalidate();
     }
 
@@ -75,6 +73,7 @@ final class SegmentedControl extends View {
     void select(int index, boolean notify) {
         if (index == selected) return;
         selected = index;
+        setContentDescription(labels[selected]);
         if (animator != null) animator.cancel();
         animator = ValueAnimator.ofFloat(slide, index);
         animator.setDuration(380);
@@ -100,7 +99,7 @@ final class SegmentedControl extends View {
             int slot = Math.max(0, Math.min(n - 1,
                     (int) (e.getX() / (getWidth() / (float) n))));
             int index = rtl ? (n - 1 - slot) : slot;
-            performClick();
+            super.performClick();
             select(index, true);
             return true;
         }
@@ -110,6 +109,7 @@ final class SegmentedControl extends View {
     @Override
     public boolean performClick() {
         super.performClick();
+        select((selected + 1) % labels.length, true);
         return true;
     }
 
@@ -122,7 +122,7 @@ final class SegmentedControl extends View {
         super.onDraw(canvas);
         float w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
-        float radius = h / 2f;
+        float radius = dp(15);
 
         // Track.
         rect.set(0, 0, w, h);
@@ -142,12 +142,16 @@ final class SegmentedControl extends View {
         rect.set(left, inset, left + segW - inset * 2, h - inset);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(indicatorColor);
-        float ir = rect.height() / 2f;
+        float ir = dp(12);
         canvas.drawRoundRect(rect, ir, ir, paint);
 
         // Labels; the selected one rides the indicator's colour.
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTextSize((labels.length > 2 ? 13f : 14f) * getResources().getDisplayMetrics().scaledDensity);
+        paint.setTypeface(Typeface.DEFAULT_BOLD);
+        float widest = 1;
+        for (String label : labels) widest = Math.max(widest, paint.measureText(label));
+        paint.setTextSize(paint.getTextSize() * Math.max(0, Math.min(1f, (segW - dp(14)) / widest)));
         Paint.FontMetrics fm = paint.getFontMetrics();
         float baseline = h / 2f - (fm.ascent + fm.descent) / 2f;
         for (int i = 0; i < labels.length; i++) {

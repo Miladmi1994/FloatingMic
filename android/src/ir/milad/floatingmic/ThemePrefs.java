@@ -35,7 +35,7 @@ final class ThemePrefs {
     private static final String KEY_AUTO_STOP_CMD = "auto_stop_cmd";
     private static final String KEY_COPY_CLIPBOARD = "copy_clipboard";
     private static final String KEY_ELONGATED = "elongated_fix";
-    private static final String KEY_UPDATE_URL = "update_url";
+
 
     // Notification modes (foreground service notice).
     static final int NOTIF_NORMAL = 0;
@@ -48,8 +48,6 @@ final class ThemePrefs {
     static final int EDGE_LARGE = 2;
 
     static final String DEFAULT_AUTO_STOP_CMD = "تمام";
-    static final String DEFAULT_UPDATE_URL =
-            "https://api.github.com/repos/Miladmi1994/FloatingMic/releases/latest";
     static final int DEFAULT_EDGE_OPACITY = 80; // percent
 
     private ThemePrefs() {}
@@ -207,17 +205,6 @@ final class ThemePrefs {
 
     static void setElongatedFix(Context c, boolean on) {
         prefs(c).edit().putBoolean(KEY_ELONGATED, on).apply();
-    }
-
-    static String updateUrl(Context c) {
-        String u = prefs(c).getString(KEY_UPDATE_URL, DEFAULT_UPDATE_URL);
-        return (u == null || u.trim().isEmpty()) ? DEFAULT_UPDATE_URL : u.trim();
-    }
-
-    static void setUpdateUrl(Context c, String url) {
-        String u = url == null ? "" : url.trim();
-        prefs(c).edit().putString(KEY_UPDATE_URL,
-                u.isEmpty() ? DEFAULT_UPDATE_URL : u).apply();
     }
 
     private static Boolean hasEnglishModelCache;

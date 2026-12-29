@@ -5,9 +5,7 @@
 ## خلاصه
 
 ‏تبدیل گفتار در میکروفون شناور کاملاً آفلاین و روی خود دستگاه است؛ صدا و متن
-هیچ‌جا ارسال نمی‌شوند. تنها استفاده از اینترنت در اندروید، بررسی **دستی**
-به‌روزرسانی از GitHub Releases است — فقط وقتی خودتان دکمه‌اش را بزنید
-(`INTERNET` و `REQUEST_INSTALL_PACKAGES` در `android/AndroidManifest.xml` فقط برای همین‌اند). حساب کاربری، تبلیغ، تحلیل‌گر و ردیاب هم
+هیچ‌جا ارسال نمی‌شوند. کد فعلی اندروید مجوز اینترنت یا نصب بسته ندارد و پیوند انتشارها را بیرون از برنامه باز می‌کند. حساب کاربری، تبلیغ، تحلیل‌گر و ردیاب هم
 ندارد. سورس کامل همین‌جاست و تحت GPL-3.0 منتشر شده؛ هر ادعایی در این صفحه را
 می‌توانید در کد بررسی کنید.
 
@@ -17,24 +15,16 @@
 |---|---|
 | `RECORD_AUDIO` (میکروفون) | فقط وقتی خودتان ضبط را شروع می‌کنید فعال می‌شود؛ صدا روی همان گوشی به متن تبدیل می‌شود و هیچ فایل صوتی ذخیره نمی‌شود. |
 | `SYSTEM_ALERT_WINDOW` (نمایش روی برنامه‌های دیگر) | برای دکمه/زبانهٔ شناور کنار صفحه، تا در هر برنامه‌ای در دسترس باشد. بدون آن دکمه‌ای روی بقیه برنامه‌ها نمی‌نشیند. |
-| دسترسی‌پذیری — «درج متن» (`InsertAccessibilityService`) | حساس‌ترین مجوز برنامه است و شفاف می‌گوییم: فقط برای درج متن تبدیل‌شده در کادر متنی فعال و خواندن جای کرسر/متن انتخاب‌شده استفاده می‌شود تا تایپ زنده و اصلاح‌ها سر جای درست بنشینند. محتوای صفحه خواندهٔ معنایی، ذخیره یا ارسال نمی‌شود. فعال‌سازی‌اش کاملاً دستی و با انتخاب خودتان است؛ بدون آن متن نهایی فقط در حافظه (clipboard) کپی می‌شود. |
+| دسترسی‌پذیری (`InsertAccessibilityService`) | اختیاری؛ برای درج گفتار، متن و محل انتخاب در کادر فعال را موقتاً روی دستگاه پردازش می‌کند. با روشن بودن کپی، متن در کلیپ‌بورد هم قرار می‌گیرد. |
 | `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MICROPHONE` | تا وقتی دکمه شناور روشن است سرویس ضبط زنده بماند و اندروید وسط دیکته آن را نکشد. |
 | `POST_NOTIFICATIONS` (اعلان) | نمایش وضعیت ضبط در حین کار (الزام اندروید برای سرویس پیش‌زمینه). |
-| `INTERNET` + `REQUEST_INSTALL_PACKAGES` | فقط بررسی دستی به‌روزرسانی از GitHub Releases و بازکردن نصب‌کنندهٔ سیستم برای APK دانلودشده؛ گفتار هرگز از اینترنت استفاده نمی‌کند و نصب خودکار/بی‌صدا انجام نمی‌شود. |
 
 ‏در ویندوز معادل این‌ها دسترسی میکروفون ویندوز و تایپ‌کردن در برنامه مقصد است؛
 برنامه هیچ اتصال شبکه‌ای برقرار نمی‌کند.
 
 ## چرا هنگام نصب هشدار می‌بینم؟
 
-- ‏**«نصب از منبع ناشناس» / Play Protect (اندروید):** APK بیرون از گوگل‌پلی و
-  مستقیم از گیت‌هاب نصب می‌شود و امضایش امضای یک توسعه‌دهنده مستقل است، نه یک
-  ناشر شناخته‌شده در پلی. Play Protect به‌طور پیش‌فرض به هر APK سایدلودشده‌ای —
-  مخصوصاً برنامه‌ای که دسترسی‌پذیری + نمایش روی برنامه‌ها + میکروفون می‌خواهد —
-  با دیدهٔ تردید نگاه می‌کند. این هشدار دربارهٔ «شناخته‌نشده بودن منبع» است، نه
-  تشخیص بدافزار؛ ولی جدی‌اش بگیرید: فقط از همین مخزن دانلود کنید و هش SHA-256 را
-  بررسی کنید (پایین). اگر Play Protect گزینهٔ «نصب به هر حال / Install anyway» داد
-  و هش درست بود، می‌توانید ادامه دهید.
+- **Play Protect:** اگر پیام «Harmful app blocked» را دیدید، نصب را متوقف کنید. این هشدار با مجوز نصب از منبع ناشناس فرق دارد. تطبیق هش فقط یکسان بودن فایل را نشان می‌دهد. توسعه‌دهنده می‌تواند برای بررسی همان APK امضاشده [درخواست بازبینی](https://developers.google.com/android/play-protect/appeals) بدهد.
 - ‏**«Allow restricted settings» خاکستری:** محدودیت خود اندروید برای برنامه‌های
   سایدلودشده است؛ مسیر فعال‌سازی‌اش در README آمده.
 - ‏**SmartScreen ویندوز («Windows protected your PC»):** فایل exe امضای دیجیتال
@@ -48,12 +38,11 @@
   هرگز منتشر نمی‌شود. اثر انگشت گواهی امضای ریلیز (برای بررسی با `apksigner`):
 
 ```
-Signer certificate SHA-256: 0d3080029b1c77ada6051606f20383c51b3a7c3c8958e4bffced2113db6179a2
+v3.2 SHA-256: 807df3baf0df05b9135c3d1215a447f0d7d1adeea9e30a62cd019e0cb2a27482
+v3.1 SHA-256: 0d3080029b1c77ada6051606f20383c51b3a7c3c8958e4bffced2113db6179a2
 ```
 
-‏اگر APKای با اثر انگشت دیگری دیدید، از ما نیست — حتی اگر اسم و آیکونش همین باشد.
-به‌روزرسانی‌ها هم با همان کلید امضا می‌شوند؛ اندروید خودش نصب روی نسخه قبلی با
-کلید متفاوت را رد می‌کند.
+کلید امضا در نسخهٔ ۳٫۲ تغییر کرده است. برای مهاجرت از نسخه‌های قدیمی، ابتدا تنظیمات را یادداشت و نسخهٔ قبلی را حذف کنید. اثر انگشت را با نسخهٔ مربوط به همان فایل مقایسه کنید.
 
 - ‏**بیلد از سورس** (`android/build.sh`) به‌صورت پیش‌فرض با کلید دیباگ استاندارد
   اندروید امضا می‌شود؛ آن بیلد برای توسعه است، نه توزیع.
@@ -90,9 +79,7 @@ Get-FileHash .\FloatingMic-3.0-fa-en.apk -Algorithm SHA256
 ## Summary (EN)
 
 FloatingMic's dictation is fully offline and on-device; audio and text are never
-sent anywhere. The only internet use on Android is the **manual** update check
-from GitHub Releases — only when you tap its button (`INTERNET` and
-`REQUEST_INSTALL_PACKAGES` in `android/AndroidManifest.xml` exist solely for that). No account, ads, analytics, or
+sent anywhere. The current Android source requests neither internet nor package installation permission. GitHub releases open externally. No account, ads, analytics, or
 trackers. The full source is here under GPL-3.0; every claim on this page can be
 checked in the code.
 
@@ -102,23 +89,16 @@ checked in the code.
 |---|---|
 | `RECORD_AUDIO` | Active only while you record; audio is transcribed on the phone and no audio file is stored. |
 | `SYSTEM_ALERT_WINDOW` (display over other apps) | For the floating edge button, so it is reachable inside every app. |
-| Accessibility — "text insertion" (`InsertAccessibilityService`) | The most sensitive permission, stated plainly: used only to insert transcribed text into the focused field and read cursor/selection position so live typing and corrections land in the right place. Screen content is not collected, stored, or sent. You enable it manually; without it, the final text is only copied to the clipboard. |
+| Accessibility (`InsertAccessibilityService`) | Optional. Processes focused text and selection temporarily on-device to insert speech. Clipboard copying is configurable under Dictation. |
 | `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MICROPHONE` | Keeps the recording service alive while the floating button is on. |
 | `POST_NOTIFICATIONS` | Shows recording status (required by Android for foreground services). |
-| `INTERNET` + `REQUEST_INSTALL_PACKAGES` | Only the manual update check from GitHub Releases and handing the downloaded APK to the system installer; dictation never uses the internet and no silent install is attempted. |
 
 On Windows the equivalents are Windows microphone access and typing into the target
 app; the app makes no network connections.
 
 ## Why the install warnings?
 
-- **"Unknown source" / Play Protect (Android):** the APK is sideloaded from GitHub
-  and signed by an independent developer, not a known Play publisher. Play Protect
-  treats any sideloaded APK — especially one asking for accessibility + overlay +
-  microphone — with suspicion by default. The warning is about an unrecognized
-  source, not a malware detection; still, take it seriously: download only from this
-  repo and verify the SHA-256 hash (below). If Play Protect offers "Install anyway"
-  and the hash matches, you can proceed.
+- **Play Protect:** stop installation for “Harmful app blocked”. This warning differs from unknown-source permission. A matching hash only establishes file identity. The developer can [request review](https://developers.google.com/android/play-protect/appeals) of the exact signed APK.
 - **Greyed-out accessibility / "Allow restricted settings":** an Android restriction
   for sideloaded apps; the steps are in the README.
 - **Windows SmartScreen ("Windows protected your PC"):** the exe has no commercial
@@ -132,11 +112,11 @@ app; the app makes no network connections.
   repo and is never published. Release signing certificate fingerprint:
 
 ```
-Signer certificate SHA-256: 0d3080029b1c77ada6051606f20383c51b3a7c3c8958e4bffced2113db6179a2
+v3.2 SHA-256: 807df3baf0df05b9135c3d1215a447f0d7d1adeea9e30a62cd019e0cb2a27482
+v3.1 SHA-256: 0d3080029b1c77ada6051606f20383c51b3a7c3c8958e4bffced2113db6179a2
 ```
 
-An APK with a different fingerprint is not ours, whatever its name/icon. Updates use
-the same key; Android itself refuses to install an update signed with a different key.
+The signing key changed in v3.2. Record your settings and uninstall earlier builds before installing v3.2. Compare each APK with the fingerprint for its release.
 
 - **Building from source** (`android/build.sh`) debug-signs by default — for
   development, not distribution.

@@ -9,24 +9,20 @@
 FloatingMic turns Persian and English speech into text on your own phone/PC with the
 open-source [TinyASR](https://github.com/dkaraush/tinyasr) models and types it **live,
 as you speak**, into whatever app you are typing in — any app, without opening
-FloatingMic, and without internet. Your voice never leaves the device; on Android
-the internet is used only for the manual update check from GitHub Releases
-(when you tap its button) — dictation itself is always offline.
+FloatingMic, and without internet. The current Android source opens releases externally and requests neither internet nor package installation permission.
 
 ## Download
 
 From this repo's [Releases](https://github.com/Miladmi1994/FloatingMic/releases):
 
-- **Android 8+, Persian only** — `FloatingMic-3.0-fa-only.apk` (~42 MB)
-- **Android 8+, Persian + English** — `FloatingMic-3.0-fa-en.apk` (~74 MB; both models inside the APK)
+**Android v3.2 uses a new signing key.** Record your settings and uninstall older versions first.
+
+- **Android 8+, Persian only** — `FloatingMic-3.2-fa-only.apk` (~42 MB)
+- **Android 8+, Persian + English** — `FloatingMic-3.2-fa-en.apk` (~74 MB; both models inside the APK)
 - **Windows** — `FloatingMic-Windows-1.5.0.zip` (no installer; unzip, run `FloatingMic.exe`)
 
 Verify the file hash against that release's `SHA256SUMS` — how, in
-[SECURITY.md](SECURITY.md). If you see an install warning (Play Protect, "unknown
-source", SmartScreen), that file also explains why and how to proceed safely. Short
-version: the app is distributed outside official stores without a commercial
-code-signing certificate — that is not the same as dangerous, but only download from
-this repo and check the hash.
+[SECURITY.md](SECURITY.md). Stop installation if Play Protect flags the app as harmful.
 
 ## Features
 

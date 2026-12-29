@@ -196,18 +196,22 @@ public class FloatingMicView extends View {
             alpha *= edgeOpacity;
         }
         boolean transformed = scale != 1f || alpha != 1f;
-        if (preview && alpha != 1f) {
-            // Settings preview shows the chosen transparency too.
-            drawPreviewBackdrop(canvas, w, h);
+        if (preview) {
+            // Scale the entire control, including the fixed-dp timer and stop button.
+            float width = dp(theme == ThemePrefs.THEME_ISLAND ? 224 : 160);
+            float height = dp(60);
+            float fit = Math.min(w / width, h / height);
             int savePreview = canvas.saveLayerAlpha(0, 0, w, h, (int) (255 * alpha));
-            if (mode == MODE_COLLAPSED) drawCollapsedTab(canvas, w, h);
-            else if (theme == ThemePrefs.THEME_ISLAND) drawIslandRecording(canvas, w, h);
-            else drawEdgePill(canvas, w, h, true);
+            canvas.translate((w - width * fit) / 2, (h - height * fit) / 2);
+            canvas.scale(fit, fit);
+            if (mode == MODE_COLLAPSED) drawCollapsedTab(canvas, width, height);
+            else if (theme == ThemePrefs.THEME_ISLAND) drawIslandRecording(canvas, width, height);
+            else drawEdgePill(canvas, width, height, true);
             canvas.restoreToCount(savePreview);
             return;
         }
         int save = -1;
-        if (transformed && !preview) {
+        if (transformed) {
             float ax = theme == ThemePrefs.THEME_ISLAND && mode != MODE_COLLAPSED
                     ? w / 2f : (edgeRight ? w : 0f);
             float ay = theme == ThemePrefs.THEME_ISLAND && mode != MODE_COLLAPSED
@@ -216,7 +220,6 @@ public class FloatingMicView extends View {
             canvas.scale(scale, scale, ax, ay);
         }
 
-        if (preview) drawPreviewBackdrop(canvas, w, h);
         switch (mode) {
             case MODE_COLLAPSED:
                 drawCollapsedTab(canvas, w, h);
@@ -539,17 +542,4 @@ public class FloatingMicView extends View {
         canvas.drawText(s, cx, cy - (fm.ascent + fm.descent) / 2f, paint);
     }
 
-    /** Mini phone-ish backdrop so picker previews read as “on screen”. */
-    private void drawPreviewBackdrop(Canvas canvas, float w, float h) {
-        rect.set(0, 0, w, h);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFF1B1B1F);
-        paint.setAlpha(255);
-        canvas.drawRoundRect(rect, dp(14), dp(14), paint);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(dp(1));
-        paint.setColor(WHITE);
-        paint.setAlpha(36);
-        canvas.drawRoundRect(rect, dp(14), dp(14), paint);
-    }
 }
