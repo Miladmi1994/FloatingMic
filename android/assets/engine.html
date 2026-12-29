@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="fa">
+<head><meta charset="utf-8"><title>TinyASR engine</title></head>
+<body>
+<script>
+'use strict';
+// TinyASR WASM engine, live-streaming session edition.
+//
+// The overlay WebView hosting this page is created lazily (on expand, as
+// a preload, or at record start) and kept warm ~90s after a dictation so
+// repeat dictations skip the model load; it is destroyed after the warm
+// window, so nothing stays resident while truly idle. startStream()
+// resets all per-dictation state, so one loaded model serves many
+// sessions. Audio arrives as 512-sample (32ms) PCM16 chunks.
+// Java side:
+//   window.startStream()            reset + begin a streaming session
+//                                   (queued until the model is ready;
+//                                   audio pushed before that is buffered
+//                                   and replayed merged)
+//   window.pushPcm16(base64)        one PCM16le 16kHz chunk
+//   window.pushPcm16Batch([b64..])  coalesced chunks (main thread was busy)
+//   window.cancelStream()           drop the session, keep the model warm
+//   window.finishTranscribe()       flush + final result (model stays warm)
+// Callbacks:
+//   Android.onReady(loadMs)                 model loaded
+//   Android.onPartial(committed, partial)   stable words, provisional words
+//   Android.onResult(text)                  final text
+//   Android.onError(msg)
+//
+// Streaming uses TinyASR's native session API (tinyasr_session_*): push
+// returns JSON events — "commit" (final words, appended; this is the
+// stable prefix), "partial" (open+tail words, replace previous
+// partial), "replace", "eou". Endpointing/VAD is Silero inside the
+// model (silero_vad.onnx passed to tinyasr_load).
+// If a session cannot be created, falls back to whole-file transcription
+// of the buffered chunks (no partials in that case).
+let x = null;          // wasm exports
+let MEM = null;        // wasm memory
+let model = 0;         // tinyasr_load handle
+let session = 0;       // tinyasr_session handle, 0 = none yet
+let wantStream = false;
+let buffered = [];     // Float32Array chunks waiting for the session
+let fileMode = false;  // session failed -> buffer everything, transcribe at end
+let committed = [];    // final words (stable prefix, never rewritten)
+let partial = [];      // provisional words (open + tail)
+let lastCommittedText = '';
+let lastPartialText = '';
+const params = new URLSearchParams(location.search);
+const LANG = params.get('lang') === 'en' ? 'en' : 'fa';
+const MODEL_FILE = LANG === 'en' ? 'en.tzf' : 'fa.tzf';
+const T0 = performance.now();
+
+const mem = () => new Uint8Array(MEM.buffer);
+const readStr = p => {
+  if (!p) return null;
+  const m = mem(); let e = p;
+  while (m[e]) e++;
+  return new TextDecoder().decode(m.slice(p, e));
+};
+const putBytes = b => {
+  const p = x.tinyasr_alloc(b.length);
+  mem().set(b, p);
+  return [p, b.length];
+};
+const wordText = w => (w && (w.text || w.w || w.word)) || '';
+
+async function instantiate() {
+  // Streaming compile overlaps download; fall back to buffered compile
+  // (and to the non-relaxed wasm) where streaming is unavailable.
+  for (const name of ['tinyasr-relaxed.wasm', 'tinyasr.wasm']) {
+    try {
+      const imports = { env: { now: () => performance.now() / 1000 } };
+      if (WebAssembly.instantiateStreaming) {
+        const { instance } = await WebAssembly.instantiateStreaming(fetch(name), imports);
+        return instance.exports;
+      }
+      throw new Error('no streaming');
+    } catch (e) {
+      try {
+        const buf = await (await fetch(name)).arrayBuffer();
+        const { instance } = await WebAssembly.instantiate(buf, {
+          env: { now: () => performance.now() / 1000 }
+        });
+        return instance.exports;
+      } catch (e2) { /* try next wasm */ }
+    }
+  }
+  throw new Error('wasm instantiate failed');
+}
+
+function committedText() {
+  return committed.filter(Boolean).join(' ').trim();
+}
+
+function liveText() {
+  const words = committed.concat(partial).filter(Boolean);
+  let t = words.join(' ').trim();
+  // Drop the end-of-turn «...» marker from the provisional tail.
+  t = t.replace(/(\.\.\.|…)\s*$/, '').trim();
+  return t;
+}
+
+function emitPartial() {
+  const c = committedText();
+  let p = partial.filter(Boolean).join(' ').trim();
+  p = p.replace(/(\.\.\.|…)\s*$/, '').trim();
+  if ((c || p) && (c !== lastCommittedText || p !== lastPartialText)) {
+    lastCommittedText = c;
+    lastPartialText = p;
+    try { Android.onPartial(c, p); } catch (e) {}
+  }
+}
+
+function handleEvents(json) {
+  let events;
+  try { events = JSON.parse(json); } catch (e) { return; }
+  if (!Array.isArray(events)) events = [events];
+  for (const ev of events) {
+    if (!ev) continue;
+    if (ev.type === 'commit' && Array.isArray(ev.words)) {
+      for (const w of ev.words) { const t = wordText(w); if (t) committed.push(t); }
+      partial = [];
+    } else if (ev.type === 'replace' && Array.isArray(ev.words)) {
+      committed = ev.words.map(wordText).filter(Boolean);
+      partial = [];
+    } else if (ev.type === 'partial') {
+      partial = (ev.open || []).concat(ev.tail || []).map(wordText).filter(Boolean);
+    }
+    // 'eou' needs no action: commit/partial already carry the text.
+  }
+  emitPartial();
+}
+
+function pushToSession(ch) {
+  // Session re-decodes internally; feed in <=0.5s slices. Live chunks
+  // are 512 samples, so this is normally a single push.
+  for (let off = 0; off < ch.length; off += 8000) {
+    const part = ch.subarray(off, Math.min(off + 8000, ch.length));
+    const p = x.tinyasr_alloc(part.length * 4);
+    new Float32Array(MEM.buffer, p, part.length).set(part);
+    const r = x.tinyasr_session_push(session, p, part.length);
+    x.tinyasr_dealloc(p, part.length * 4);
+    if (r) handleEvents(readStr(r));
+  }
+}
+
+// Merge queued chunks into one array so replay/backlog pushes are few
+// and large instead of many tiny session pushes.
+function mergeChunks(chunks) {
+  if (chunks.length === 1) return chunks[0];
+  let total = 0;
+  for (const c of chunks) total += c.length;
+  const out = new Float32Array(total);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  return out;
+}
+
+function drainBufferedToSession() {
+  if (!buffered.length) return;
+  const chunks = buffered;
+  buffered = [];
+  pushToSession(mergeChunks(chunks));
+}
+
+function startSession() {
+  if (session || fileMode || !model) return;
+  try {
+    const err = x.tinyasr_alloc(512); mem()[err] = 0;
+    const lang = putBytes(new TextEncoder().encode(LANG + '\0'));
+    // beam 1 (greedy full-context pass): fastest; streaming text is greedy anyway.
+    session = x.tinyasr_session_new(model, lang[0], x.tinyasr_clock(), 1, 0, err, 512);
+    if (!session) throw new Error(readStr(err) || 'tinyasr_session_new failed');
+    drainBufferedToSession();
+  } catch (e) {
+    // No streaming session: keep buffering, transcribe as a file at finish.
+    session = 0;
+    fileMode = true;
+  }
+}
+
+function resetDictation() {
+  if (session && x && x.tinyasr_session_free) {
+    try { x.tinyasr_session_free(session); } catch (e) {}
+  }
+  session = 0;
+  buffered = [];
+  committed = [];
+  partial = [];
+  lastCommittedText = '';
+  lastPartialText = '';
+  // fileMode is a property of the loaded model, not the dictation: keep it.
+}
+
+const ready = (async () => {
+  try {
+    // Fetch wasm + model + VAD in parallel (the English model is also
+    // gzip-unpacked by the Java interceptor during its fetch); the old
+    // page fetched them strictly one after another.
+    const modelP = fetch(MODEL_FILE).then(r => r.arrayBuffer());
+    const vadP = fetch('silero_vad.onnx').then(r => r.arrayBuffer());
+    x = await instantiate();
+    MEM = x.memory;
+    const modelBytes = new Uint8Array(await modelP);
+    const vadBytes = new Uint8Array(await vadP);
+    const mp = putBytes(modelBytes);
+    const vp = putBytes(vadBytes);
+    const err = x.tinyasr_alloc(512); mem()[err] = 0;
+    model = x.tinyasr_load(mp[0], mp[1], vp[0], vp[1], err, 512);
+    if (!model) throw new Error(readStr(err) || 'tinyasr_load failed');
+    Android.onReady(Math.round(performance.now() - T0));
+    if (wantStream) startSession();
+  } catch (e) {
+    Android.onError('load: ' + (e && e.message ? e.message : e));
+    throw e;
+  }
+})();
+// Avoid unhandled rejection noise; finishTranscribe re-awaits `ready`.
+ready.catch(() => {});
+
+window.startStream = function () {
+  resetDictation();
+  wantStream = true;
+  if (model) startSession();
+};
+
+window.cancelStream = function () {
+  wantStream = false;
+  resetDictation();
+};
+
+// PCM16le base64 -> Float32Array. atob + Int16 view; Android is
+// little-endian in practice (ARM/x86), matching the Java encoder.
+function decodePcm16(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const s16 = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+  const ch = new Float32Array(s16.length);
+  for (let i = 0; i < s16.length; i++) ch[i] = s16[i] / 32768;
+  return ch;
+}
+
+function pushChunk(ch) {
+  if (session) pushToSession(ch);
+  else buffered.push(ch);
+}
+
+window.pushPcm16 = function (b64) {
+  pushChunk(decodePcm16(b64));
+};
+
+window.pushPcm16Batch = function (list) {
+  if (!list || !list.length) return;
+  if (list.length === 1) { window.pushPcm16(list[0]); return; }
+  // Behind (decode burst / busy main thread): merge into one push.
+  pushChunk(mergeChunks(list.map(decodePcm16)));
+};
+
+// Back-compat: float32le base64 (no longer sent by the Java side).
+window.pushPcm = function (b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  pushChunk(new Float32Array(bytes.buffer.slice(0)));
+};
+
+function finishFileMode() {
+  const chunks = buffered;
+  buffered = [];
+  const err = x.tinyasr_alloc(512); mem()[err] = 0;
+  const lang = putBytes(new TextEncoder().encode(LANG + '\0'));
+  const f = x.tinyasr_file_new(model, lang[0], 1, err, 512);
+  if (!f) throw new Error(readStr(err) || 'tinyasr_file_new failed');
+  const words = [];
+  const drain = () => {
+    for (let r; (r = x.tinyasr_file_next(f));) {
+      const parsed = JSON.parse(readStr(r));
+      const arr = Array.isArray(parsed) ? parsed.flat(Infinity) : [parsed];
+      for (const w of arr) { const t = wordText(w); if (t) words.push(t); }
+    }
+  };
+  const all = mergeChunks(chunks);
+  for (let off = 0; off < all.length; off += 80000) {
+    const part = all.subarray(off, Math.min(off + 80000, all.length));
+    const p = x.tinyasr_alloc(part.length * 4);
+    new Float32Array(MEM.buffer, p, part.length).set(part);
+    x.tinyasr_file_push(f, p, part.length);
+    x.tinyasr_dealloc(p, part.length * 4);
+    drain();
+  }
+  x.tinyasr_file_finish(f);
+  drain();
+  if (x.tinyasr_file_free) x.tinyasr_file_free(f);
+  return words.join(' ').trim();
+}
+
+window.finishTranscribe = async function () {
+  try {
+    await ready;
+    if (!session && !fileMode) startSession(); // very short recording
+    wantStream = false;
+    if (session) {
+      drainBufferedToSession();
+      const r = x.tinyasr_session_finish(session);
+      if (r) handleEvents(readStr(r));
+      if (x.tinyasr_session_free) x.tinyasr_session_free(session);
+      session = 0;
+      Android.onResult(liveText());
+    } else {
+      Android.onResult(finishFileMode());
+    }
+    // Model stays loaded: Java keeps this page warm for the next
+    // dictation and startStream() resets per-dictation state.
+  } catch (e) {
+    Android.onError(String(e && e.message ? e.message : e));
+  }
+};
+</script>
+</body>
+</html>

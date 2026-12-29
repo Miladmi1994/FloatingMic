@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; worklet-src 'self'; style-src 'unsafe-inline'">
+<title>میکروفون شناور</title>
+<style>
+  /* Floating shortcut bar, docked flush to a screen edge (window sized by
+     main.js per theme+mode; this CSS fills the window exactly).
+     Themes: edge = (4) black/white tab + red dot, vertical bar.
+             island = (2) dynamic-island capsule, waveform + timer.
+     Look: quiet Material-style dark surface — flat tonal fills, a hairline
+     outline, state layers on hover/press, no gradients or glow. Motion is
+     short fades/slides on Material curves (emphasized decelerate in,
+     accelerate out); nothing bounces, shakes or spins for decoration.
+     IDLE: no CSS animation runs at all (animations exist only under
+     data-state="recording"/"transcribing"/"done"). */
+  :root {
+    --surface: #161617;
+    --surface-2: #262627;
+    --surface-3: #303031;
+    --on-surface: #f2f2f2;
+    --on-surface-variant: #bdbdbd;
+    --outline: rgba(255,255,255,.16);
+    --recording: #d93025;
+    --recording-dot: #e5484d;
+    --done: #81c995;
+    --error: #f2b8b5;
+    --ease-out: cubic-bezier(.05,.7,.1,1);   /* emphasized decelerate */
+    --ease-in: cubic-bezier(.3,0,.8,.15);    /* accelerate */
+    --ease-standard: cubic-bezier(.2,0,0,1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body { width: 100%; height: 100%; background: transparent; overflow: hidden;
+    font-family: "Segoe UI", Roboto, Tahoma, sans-serif; color: var(--on-surface); }
+
+  #bar {
+    width: 100%; height: 100%; cursor: pointer;
+    background: var(--surface);
+    display: flex; align-items: center; justify-content: center;
+    touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+
+  /* ---- theme 4: black/white edge tab ----------------------------------- */
+  body[data-theme="edge"] #bar {
+    flex-direction: column; gap: 7px; padding: 10px 6px;
+    border: 1px solid var(--outline);
+  }
+  body[data-theme="edge"][data-edge="right"] #bar { border-right: none; border-radius: 20px 0 0 20px; }
+  body[data-theme="edge"][data-edge="left"]  #bar { border-left: none;  border-radius: 0 20px 20px 0; }
+  body[data-theme="edge"] #micBtn {
+    width: 44px; height: 44px;
+    background: var(--on-surface); color: var(--surface);
+  }
+  body[data-theme="edge"] #bar:hover #micBtn { background: #e4e4e4; }
+
+  /* ---- theme 2: dynamic island capsule --------------------------------- */
+  body[data-theme="island"] #bar {
+    flex-direction: row; gap: 8px; padding: 0 12px;
+    border: 1px solid var(--outline);
+  }
+  body[data-theme="island"][data-edge="right"] #bar { border-right: none; border-radius: 999px 0 0 999px; }
+  body[data-theme="island"][data-edge="left"]  #bar { border-left: none;  border-radius: 0 999px 999px 0; }
+  body[data-theme="island"] #micBtn {
+    width: 36px; height: 36px;
+    background: var(--surface-2); color: var(--on-surface);
+  }
+  body[data-theme="island"] #bar:hover #micBtn { background: var(--surface-3); }
+
+  /* mic button: filled circle, state layer on hover, small press dip */
+  #micBtn {
+    border-radius: 50%; flex: none; border: none; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; outline: none; pointer-events: none; position: relative;
+    transition: background-color .2s var(--ease-standard),
+                color .2s var(--ease-standard),
+                transform .15s var(--ease-standard);
+  }
+  #bar:active #micBtn { transform: scale(.96); }
+  #micBtn svg { width: 20px; height: 20px; display: block; }
+  body[data-theme="island"] #micBtn svg { width: 18px; height: 18px; }
+  #micBtn .stopGlyph, #micBtn .checkGlyph { display: none; }
+  body[data-state="recording"] #micBtn { background: var(--recording) !important; color: #fff; }
+  body[data-state="recording"] #micBtn .micGlyph { display: none; }
+  body[data-state="recording"] #micBtn .stopGlyph { display: block; }
+  body[data-state="done"] #micBtn .micGlyph { display: none; }
+  body[data-state="done"] #micBtn .checkGlyph { display: block; }
+  body[data-theme="island"][data-state="done"] #micBtn { color: var(--done); }
+  body[data-state="error"] #micBtn { color: var(--error); }
+  body[data-theme="edge"][data-state="error"] #micBtn { color: var(--recording); }
+
+  /* red dot: the edge-tab signature; a slow fade only while recording */
+  #dot { width: 8px; height: 8px; border-radius: 50%; background: var(--recording-dot); flex: none; }
+  body[data-state="recording"] #dot { animation: dotFade 1.6s ease-in-out infinite; }
+  @keyframes dotFade { 0%,100% { opacity: 1; } 50% { opacity: .45; } }
+
+  /* collapsed-tab glyph: three static bars (waveform hint), never animated */
+  #tabBars { display: none; align-items: center; gap: 2.5px; height: 22px; }
+  #tabBars i { display: block; width: 3px; border-radius: 999px; background: var(--on-surface); }
+  #tabBars i:nth-child(1) { height: 8px; opacity: .55; }
+  #tabBars i:nth-child(2) { height: 18px; }
+  #tabBars i:nth-child(3) { height: 12px; opacity: .8; }
+
+  /* waveform: static heights idle; JS drives scaleY from the mic level
+     while recording; a gentle wave only while transcribing */
+  #wave { display: flex; align-items: center; gap: 3px; height: 26px; flex: none; }
+  #wave i { display: block; width: 3px; height: 26px; border-radius: 999px;
+    background: var(--on-surface); transform-origin: 50% 50%; }
+  #wave i:nth-child(1) { transform: scaleY(.28); opacity: .6; }
+  #wave i:nth-child(2) { transform: scaleY(.5); opacity: .75; }
+  #wave i:nth-child(3) { transform: scaleY(.76); opacity: .9; }
+  #wave i:nth-child(4) { transform: scaleY(.56); opacity: .8; }
+  #wave i:nth-child(5) { transform: scaleY(.92); }
+  #wave i:nth-child(6) { transform: scaleY(.56); opacity: .8; }
+  #wave i:nth-child(7) { transform: scaleY(.76); opacity: .9; }
+  #wave i:nth-child(8) { transform: scaleY(.5); opacity: .75; }
+  #wave i:nth-child(9) { transform: scaleY(.28); opacity: .6; }
+  body[data-theme="edge"] #wave i:nth-child(n+6) { display: none; }
+  body[data-state="transcribing"] #wave i { animation: waveWait 1.2s ease-in-out infinite; }
+  body[data-state="transcribing"] #wave i:nth-child(2) { animation-delay: .1s; }
+  body[data-state="transcribing"] #wave i:nth-child(3) { animation-delay: .2s; }
+  body[data-state="transcribing"] #wave i:nth-child(4) { animation-delay: .3s; }
+  body[data-state="transcribing"] #wave i:nth-child(5) { animation-delay: .4s; }
+  body[data-state="transcribing"] #wave i:nth-child(6) { animation-delay: .5s; }
+  body[data-state="transcribing"] #wave i:nth-child(7) { animation-delay: .6s; }
+  body[data-state="transcribing"] #wave i:nth-child(8) { animation-delay: .7s; }
+  body[data-state="transcribing"] #wave i:nth-child(9) { animation-delay: .8s; }
+  @keyframes waveWait { 0%,100% { transform: scaleY(.18); } 50% { transform: scaleY(.58); } }
+
+  #timer { font-size: 15px; font-weight: 600; letter-spacing: .02em;
+    font-variant-numeric: tabular-nums; direction: ltr; flex: none; }
+  #status { font-size: 12.5px; font-weight: 500; letter-spacing: .01em;
+    color: var(--on-surface-variant); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
+  body[data-theme="edge"] #status { font-size: 11.5px; max-width: 52px; text-align: center; }
+  body[data-theme="island"] #status { flex: 1; text-align: start; }
+  body[data-state="done"] #status, body[data-state="recording"] #status { color: var(--on-surface); }
+  body[data-state="error"] #status { color: var(--error); }
+  body[data-state="error"] #wave { opacity: .35; }
+
+  /* small round theme button + language chip + insert-mode chip (also
+     in right-click / tray menu). The language chip shows the
+     transcription model language (فا / EN) and flips interface +
+     model together; while recording it stays visible as a plain
+     indicator and ignores clicks. The mode chip (تا آخر / درج) flips
+     replace-to-end-of-document vs insert-at-cursor and is hidden while
+     recording (the mode is snapshotted at recording start). */
+  #themeBtn, #langBtn, #modeBtn {
+    flex: none; cursor: pointer; outline: none;
+    background: transparent; color: var(--on-surface-variant);
+    border: 1px solid var(--outline);
+    display: flex; align-items: center; justify-content: center;
+    transition: background-color .2s var(--ease-standard),
+                color .2s var(--ease-standard),
+                transform .15s var(--ease-standard);
+  }
+  #themeBtn { width: 32px; height: 32px; border-radius: 50%; }
+  #themeBtn svg { width: 16px; height: 16px; display: block; }
+  #langBtn, #modeBtn {
+    height: 28px; min-width: 42px; padding: 0 8px; border-radius: 999px;
+    font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .02em;
+    white-space: nowrap;
+  }
+  #modeBtn { font-size: 11px; }
+  #themeBtn:hover, #langBtn:hover, #modeBtn:hover { background: rgba(255,255,255,.08); color: var(--on-surface); }
+  #themeBtn:active, #langBtn:active, #modeBtn:active { transform: scale(.94); }
+  body[data-mode="recording"] #langBtn, body[data-mode="busy"] #langBtn {
+    pointer-events: none; color: var(--on-surface);
+  }
+
+  /* logo: flat mark matching icon.png (ring, voice bars, red dot) */
+  #logo { width: 24px; height: 24px; flex: none; display: none; }
+  #logo svg { width: 100%; height: 100%; display: block; }
+  body[data-mode="expanded"] #logo { display: block; }
+
+  /* ---- per-mode visibility ---------------------------------------------- */
+  /* collapsed thin tab (idle): dot + bars only */
+  body[data-mode="collapsed"] #bar { flex-direction: column; gap: 7px; padding: 0; }
+  body[data-mode="collapsed"] #logo,
+  body[data-mode="collapsed"] #micBtn,
+  body[data-mode="collapsed"] #wave,
+  body[data-mode="collapsed"] #timer,
+  body[data-mode="collapsed"] #status,
+  body[data-mode="collapsed"] #langBtn,
+  body[data-mode="collapsed"] #modeBtn,
+  body[data-mode="collapsed"] #themeBtn { display: none; }
+  body[data-mode="collapsed"] #tabBars { display: flex; }
+  body[data-theme="island"][data-mode="collapsed"] #dot { width: 6px; height: 6px; }
+
+  /* expanded idle */
+  body[data-mode="expanded"] #dot,
+  body[data-mode="expanded"] #wave,
+  body[data-mode="expanded"] #timer { display: none; }
+
+  /* recording / transcribing */
+  body[data-mode="recording"] #logo,
+  body[data-mode="busy"] #logo,
+  body[data-mode="recording"] #modeBtn,
+  body[data-mode="busy"] #modeBtn,
+  body[data-mode="recording"] #themeBtn,
+  body[data-mode="busy"] #themeBtn { display: none; }
+  body[data-mode="busy"] #timer { display: none; }
+  body[data-theme="edge"][data-mode="recording"] #status,
+  body[data-theme="edge"][data-mode="busy"] #status { display: none; }
+  body[data-theme="island"][data-mode="recording"] #status { display: none; }
+  body[data-theme="island"][data-mode="busy"] #dot { display: none; }
+  body[data-theme="edge"][data-mode="recording"] #dot,
+  body[data-theme="edge"][data-mode="busy"] #dot { order: 1; }
+  body[data-theme="edge"][data-mode="recording"] #langBtn,
+  body[data-theme="edge"][data-mode="busy"] #langBtn { order: 2; }
+  body[data-theme="edge"][data-mode="recording"] #timer { order: 3; }
+  body[data-theme="edge"][data-mode="recording"] #wave,
+  body[data-theme="edge"][data-mode="busy"] #wave { order: 4; }
+  body[data-theme="edge"][data-mode="recording"] #micBtn,
+  body[data-theme="edge"][data-mode="busy"] #micBtn { order: 5; }
+
+  /* ---- motion ------------------------------------------------------------
+     Expand: contents fade in with a 4px settle, lightly staggered.
+     Collapse: contents fade/slide toward the docked edge, then main.js
+     eases the window down to the tab. Recording: dot fades, waveform
+     follows the voice. Transcribing: a plain Material progress arc.
+     Done: the check fades in. Error: colour only, no shake. */
+  body[data-mode="expanded"] #logo,
+  body[data-mode="expanded"] #micBtn,
+  body[data-mode="expanded"] #status,
+  body[data-mode="expanded"] #langBtn,
+  body[data-mode="expanded"] #modeBtn,
+  body[data-mode="expanded"] #themeBtn {
+    animation: fadeSettle .26s var(--ease-out) both;
+  }
+  body[data-mode="expanded"] #micBtn { animation-delay: .03s; }
+  body[data-mode="expanded"] #status { animation-delay: .06s; }
+  body[data-mode="expanded"] #langBtn { animation-delay: .09s; }
+  body[data-mode="expanded"] #modeBtn { animation-delay: .11s; }
+  body[data-mode="expanded"] #themeBtn { animation-delay: .13s; }
+  @keyframes fadeSettle {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  body[data-theme="island"][data-mode="expanded"] #logo,
+  body[data-theme="island"][data-mode="expanded"] #micBtn,
+  body[data-theme="island"][data-mode="expanded"] #status,
+  body[data-theme="island"][data-mode="expanded"] #langBtn,
+  body[data-theme="island"][data-mode="expanded"] #modeBtn,
+  body[data-theme="island"][data-mode="expanded"] #themeBtn { animation-name: fadeSettleSide; }
+  body[data-edge="right"] { --enter-x: 6px; }
+  body[data-edge="left"] { --enter-x: -6px; }
+  @keyframes fadeSettleSide {
+    from { opacity: 0; transform: translateX(var(--enter-x, 6px)); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  body.collapsing #bar > * {
+    opacity: 0;
+    transition: opacity .15s var(--ease-in), transform .17s var(--ease-in);
+  }
+  body.collapsing[data-edge="right"] #bar > * { transform: translateX(8px); }
+  body.collapsing[data-edge="left"] #bar > * { transform: translateX(-8px); }
+
+  /* transcribing: Material indeterminate progress arc around the mic */
+  body[data-state="transcribing"] #micBtn::after {
+    content: ""; position: absolute; inset: -5px; border-radius: 50%;
+    border: 2.5px solid transparent;
+    border-top-color: var(--on-surface);
+    animation: progressSpin .9s linear infinite;
+  }
+  @keyframes progressSpin { to { transform: rotate(360deg); } }
+  body[data-state="transcribing"] #micBtn .micGlyph { opacity: .4; }
+
+  body[data-state="done"] #micBtn .checkGlyph {
+    animation: checkIn .24s var(--ease-out) both;
+  }
+  @keyframes checkIn {
+    from { opacity: 0; transform: scale(.8); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #bar, #bar > *, #micBtn, #themeBtn, #langBtn, #modeBtn, #dot, #wave i,
+    body[data-state="transcribing"] #micBtn::after,
+    body[data-state="done"] #micBtn .checkGlyph {
+      animation: none !important; transition: none !important;
+    }
+  }
+</style>
+</head>
+<body data-theme="edge" data-mode="collapsed" data-state="idle" data-edge="right">
+  <div id="bar" role="button" aria-label="ضبط صدا"
+       title="میکروفون شناور — کلیک: ضبط/توقف (متن زنده تایپ می‌شود)، بکشید: جابه‌جایی، راست‌کلیک: منو (Ctrl+Shift+Space یا F9)">
+    <span id="dot" aria-hidden="true"></span>
+    <span id="tabBars" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span id="logo" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="rgba(255,255,255,.5)" stroke-width="1.6"/><rect x="13" y="20" width="4.4" height="8" rx="2.2" fill="#fff" opacity=".6"/><rect x="20" y="15" width="4.4" height="18" rx="2.2" fill="#fff"/><rect x="27" y="18.5" width="4.4" height="11" rx="2.2" fill="#fff" opacity=".85"/><circle cx="38.5" cy="10.5" r="5" fill="#e5484d" stroke="#161617" stroke-width="2"/></svg></span>
+    <button id="micBtn" tabindex="-1" aria-hidden="true">
+      <svg class="micGlyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" fill="currentColor" stroke="none"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/></svg>
+      <svg class="stopGlyph" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>
+      <svg class="checkGlyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5"/></svg>
+    </button>
+    <span id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <span id="timer">0:00</span>
+    <span id="status">آماده</span>
+    <button id="langBtn" title="تعویض زبان فارسی / English (رابط و مدل تبدیل)" aria-label="تعویض زبان">فا</button>
+    <button id="modeBtn" title="تعویض حالت درج: جایگزینی تا پایان متن / درج در محل نشانگر" aria-label="حالت درج متن">تا آخر</button>
+    <button id="themeBtn" title="تعویض تم (زبانه لبه / جزیره پویا)" aria-label="تعویض تم">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg>
+    </button>
+  </div>
+  <script src="strings.js"></script>
+  <script src="engine.js"></script>
+  <script src="emoji-commands.js"></script>
+  <script src="punctuation-commands.js"></script>
+  <script src="live-diff.js"></script>
+  <script src="audio-pipeline.js"></script>
+  <script src="live-typing.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

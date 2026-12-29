@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Floating Mic</string>
+    <string name="accessibility_label">Floating Mic text insertion</string>
+    <string name="accessibility_description">Inserts speech-to-text results into the focused text field.</string>
+</resources>

@@ -1,0 +1,44 @@
+# --- Secrets: never commit ---
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+keystore-password.txt
+*password*.txt
+.env
+.env.*
+
+# --- Speech models & engine binaries (see docs/MODELS.md) ---
+*.tzf
+*.tzf.gz
+*.onnx
+*.wasm
+android/assets/fa.tzf
+android/assets/en.tzf.gz
+windows/model/
+
+# --- Build outputs ---
+android/build/
+windows/build/
+build/
+dist/
+*.apk
+*.apk.idsig
+*.aab
+*.zip
+*.exe
+*.dll
+FloatingMic-fa.apk
+FloatingMic-Windows.zip
+
+# --- Toolchains / dependencies ---
+.tools/
+node_modules/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
