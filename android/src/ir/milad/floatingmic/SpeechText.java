@@ -39,7 +39,7 @@ final class SpeechText {
                 int j = i;
                 while (j < n) {
                     int c = text.codePointAt(j);
-                    if (!Character.isLetter(c) && c != 0x0640) break;
+                    if (!Character.isLetter(c) && !isMark(c)) break;
                     j += Character.charCount(c);
                 }
                 out.append(normalizeWord(text.substring(i, j)));
@@ -49,8 +49,23 @@ final class SpeechText {
                 i += Character.charCount(cp);
             }
         }
-        return out.toString();
+        // Some decoders split a sustained vowel into single-letter tokens.
+        // Require three isolated vowels; keep ordinary repeated words intact.
+        java.util.regex.Matcher vowels = SPLIT_VOWEL.matcher(out);
+        if (!vowels.find()) return out.toString();
+        StringBuffer joined = new StringBuffer();
+        do {
+            String vowel = vowels.group(1);
+            int start = vowels.start();
+            boolean attached = start > 0 && Character.isLetter(out.charAt(start-1));
+            boolean repeated = attached && foldChar(out.charAt(start-1)) == foldChar(vowel.charAt(0));
+            vowels.appendReplacement(joined, (attached ? "" : " ") + (repeated ? "" : vowel));
+        } while (vowels.find());
+        return vowels.appendTail(joined).toString();
     }
+
+    private static final java.util.regex.Pattern SPLIT_VOWEL = java.util.regex.Pattern.compile(
+            "[ \\t]+([ای])(?:[ \\t]+\\1){2,}(?![\\p{L}\\p{N}])");
 
     private static String normalizeWord(String word) {
         // Drop tatweel stretching entirely.
@@ -64,13 +79,14 @@ final class SpeechText {
         while (i < w.length()) {
             char c = w.charAt(i);
             int j = i + 1;
-            while (j < w.length() && w.charAt(j) == c) j++;
-            int run = j - i;
-            if (run >= 3) {
-                sb.append(c);
-            } else {
-                for (int k = 0; k < run; k++) sb.append(c);
+            while (j < w.length() && isMark(w.charAt(j))) j++;
+            int firstEnd = j, run = 1;
+            while (j < w.length() && foldChar(w.charAt(j)) == foldChar(c)) {
+                run++;
+                j++;
+                while (j < w.length() && isMark(w.charAt(j))) j++;
             }
+            sb.append(w, i, run >= 3 ? firstEnd : j);
             i = j;
         }
         w = sb.toString();
@@ -137,9 +153,10 @@ final class SpeechText {
     /** Normalize a user-typed command: trim, collapse spaces, no punctuation. */
     static String normalizeCommand(String command) {
         if (command == null) return "";
-        String c = command.trim().replaceAll("\\s+", " ");
-        c = c.replaceAll("^[\\p{Punct}،؛؟«»…]+|[\\p{Punct}،؛؟«»…]+$", "").trim();
-        return c.length() > 40 ? c.substring(0, 40).trim() : c;
+        String c = command.replaceAll("[\\s\\p{Z}\\u200b-\\u200f]+", " ").trim()
+                .replaceAll("^[\\p{P} ]+|[\\p{P} ]+$", "");
+        if (c.codePointCount(0, c.length()) > 40) return "";
+        return WORD.matcher(c.replace("ـ", "")).find() ? c : "";
     }
 
     /**
@@ -153,32 +170,87 @@ final class SpeechText {
         String cmd = normalizeCommand(command);
         if (cmd.isEmpty() || t.trim().isEmpty()) return new StopResult(false, t);
 
-        String trimmed = t.replaceAll("[\\s\\p{Punct}،؛؟…]+$", "");
-        String foldText = fold(trimmed);
-        String foldCmd = fold(cmd);
-        if (!foldText.endsWith(foldCmd)) return new StopResult(false, t);
-        int start = foldText.length() - foldCmd.length();
-        // Must start at a word boundary (or be the whole transcript).
-        if (start > 0) {
-            char before = foldText.charAt(start - 1);
-            if (Character.isLetterOrDigit(before)) return new StopResult(false, t);
+        // Work backwards in the original string. Folding can change lengths;
+        // never use offsets from the normalized text to cut the transcript.
+        String key = commandKey(cmd);
+        if (key.isEmpty()) return new StopResult(false, t);
+        int end = t.length();
+        String suffix = "";
+        while (end > 0 && suffix.length() < key.length()) {
+            while (end > 0 && (separator(t.charAt(end - 1)) || isMark(t.charAt(end - 1)))) end--;
+            int start = end;
+            while (start > 0 && !separator(t.charAt(start - 1))) start--;
+            if (start == end) break;
+            String part = commandKey(t.substring(start, end));
+            if (part.isEmpty()) break;
+            suffix = suffix.isEmpty() ? part : part + " " + suffix;
+            if (suffix.equals(key)) {
+                String prefix = t.substring(0, start).replaceAll("[\\s\\p{Z}\\p{Cf}،,؛;«“]+$", "").trim();
+                return new StopResult(true, prefix);
+            }
+            end = start;
         }
-        // fold() is length-preserving except ZWNJ->space, so indices align.
-        String stripped = trimmed.substring(0, Math.min(start, trimmed.length()))
-                .replaceAll("[\\s،,؛;]+$", "").trim();
-        return new StopResult(true, stripped);
+        return new StopResult(false, t);
     }
 
-    /** Length-preserving fold for comparison: ي->ی, ك->ک, ZWNJ->space, lower. */
-    private static String fold(String s) {
-        StringBuilder sb = new StringBuilder(s.length());
+    private static final java.util.regex.Pattern WORD = java.util.regex.Pattern.compile("[\\p{L}\\p{N}]");
+
+    private static boolean isMark(int c) {
+        return Character.getType(c) == Character.NON_SPACING_MARK;
+    }
+
+    private static boolean separator(char c) {
+        int type = Character.getType(c);
+        return Character.isWhitespace(c) || Character.isSpaceChar(c) || type == Character.FORMAT
+                || (type >= Character.DASH_PUNCTUATION && type <= Character.OTHER_PUNCTUATION)
+                || type == Character.INITIAL_QUOTE_PUNCTUATION || type == Character.FINAL_QUOTE_PUNCTUATION;
+    }
+
+    private static char foldChar(char c) {
+        if (c == 'ي' || c == 'ى') return 'ی';
+        if (c == 'ك') return 'ک';
+        if (c == 'أ' || c == 'إ' || c == 'ٱ') return 'ا';
+        if (Character.isDigit(c)) return (char) ('0' + Character.digit(c, 10));
+        return Character.toLowerCase(c);
+    }
+
+    private static String commandKey(String s) {
+        StringBuilder sb = new StringBuilder();
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (c == 'ي') c = 'ی';
-            else if (c == 'ك') c = 'ک';
-            else if (c == '\u200c') c = ' ';
-            sb.append(Character.toLowerCase(c));
+            if (isMark(c) || c == 'ـ') continue;
+            if (separator(c)) {
+                if (sb.length() > 0 && sb.charAt(sb.length()-1) != ' ') sb.append(' ');
+            } else sb.append(foldChar(c));
         }
-        return sb.toString();
+        String normalized = normalizeElongated(sb.toString().trim());
+        // Common spoken Persian equivalents, only for command comparison.
+        if (normalized.equals("تموم")) return "تمام";
+        return normalized.replaceAll("(?<!\\S)تموم(?!\\S)", "تمام");
+    }
+
+    /** Tracks the current partial and its quiet period, independent of Android timers. */
+    static final class StopGate {
+        private String candidate;
+        private long since;
+
+        void reset() { candidate = null; }
+
+        StopResult offer(String text, String command, long now) {
+            StopResult result = checkAutoStop(text, command);
+            if (!result.triggered) reset();
+            else if (!text.equals(candidate)) {
+                candidate = text;
+                since = now;
+            }
+            return result;
+        }
+
+        long remaining(String command, long now, long lastVoice) {
+            if (candidate == null || !checkAutoStop(candidate, command).triggered) return -1;
+            long age = now - since;
+            // Limit extra waiting in constant background noise.
+            return Math.max(0, Math.max(850 - age, Math.min(520 - (now-lastVoice), 2400 - age)));
+        }
     }
 }

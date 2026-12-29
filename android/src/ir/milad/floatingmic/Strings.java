@@ -93,7 +93,7 @@ final class Strings {
                     + "• لحن جمله خودکار فهمیده می‌شود: جملهٔ سوالی (آیا…، چرا…، چطور…) با ؟ و تعجبی (چه قشنگه، وای، آفرین) با ! تمام می‌شود، اگر خودت علامتی نگفته باشی.\n"
                     + "• نگه‌داشتن زبانه آن را بدون ضبط باز می‌کند؛ نگه‌داشتن هنگام ضبط، ضبط را لغو می‌کند.\n"
                     + "• زبانه را بکش تا جایش عوض شود؛ به سمت دیگر صفحه بکش تا لبه‌اش عوض شود.\n"
-                    + "• مدل فقط هنگام ضبط بارگذاری و بعد از تبدیل متن از حافظه خارج می‌شود؛ در حالت بیکار هیچ انیمیشن و تایمری اجرا نمی‌شود.\n"
+                    + "• مدل هنگام باز کردن دکمه بارگذاری می‌شود و کمی بعد از پایان کار، فضای رم را آزاد می‌کند.\n"
                     + "• اگر کادر فعال پیدا نشود، با روشن بودن کپی در کلیپ‌بورد می‌توانی متن را دستی بچسبانی.\n"
                     + "• پایان ضبط با صدا: در آخر گفته‌ات بگو «تمام» (قابل تغییر در تنظیمات گفتار) تا ضبط خودش تمام شود؛ خود «تمام» نوشته نمی‌شود. کلمهٔ کشیده هم عادی نوشته می‌شود: «سلاااام» ← سلام.\n"
                     + "• اعلان ثابت را از تنظیمات «اعلان» می‌توانی کمینه/پنهان کنی؛ اندروید حذف کاملش را اجازه نمی‌دهد. اندازه، سمت، جای عمودی، تخت‌بودن و شفافیت زبانه هم در «دکمهٔ شناور» است.";
@@ -146,8 +146,8 @@ final class Strings {
     }
     String autoStop() { return fa ? "توقف با فرمان صوتی" : "Stop by voice command"; }
     String autoStopSub() {
-        return fa ? "وقتی در پایان گفته‌ات بگویی، ضبط خودش تمام می‌شود و خود فرمان نوشته نمی‌شود"
-                : "Say it at the end of your dictation and recording stops; the command itself is not written";
+        return fa ? "فرمان را در پایان جمله بگو و کمی مکث کن. فرمان از متن حذف می‌شود."
+                : "Say the command at the end and pause briefly. The command is removed from the text.";
     }
     String autoStopWord() { return fa ? "فرمان توقف" : "Stop command"; }
     String elongated() { return fa ? "اصلاح کلمه‌های کشیده" : "Fix stretched words"; }
@@ -155,9 +155,9 @@ final class Strings {
         return fa ? "«سلاااام» و «خووووب» به شکل عادی نوشته می‌شوند"
                 : "“soooo” and «سلاااام» are written in their normal spelling";
     }
-    String copyClipboard() { return fa ? "کپی در حافظه" : "Copy to clipboard"; }
+    String copyClipboard() { return fa ? "کپی در کلیپ‌بورد" : "Copy to clipboard"; }
     String copyClipboardSub() {
-        return fa ? "متن نهایی علاوه بر درج، در حافظه هم کپی می‌شود؛ اگر کادر متنی نباشد هم از همین‌جا می‌چسبانی"
+        return fa ? "متن نهایی در کلیپ‌بورد هم کپی می‌شود تا بتوانی آن را در کادر دلخواه بچسبانی."
                 : "The final text is also copied; if no text field is focused you paste it from there";
     }
     String sectionNotification() { return fa ? "اعلان" : "Notification"; }
@@ -178,7 +178,7 @@ final class Strings {
     String save() { return fa ? "ذخیره" : "Save"; }
     String saved() { return fa ? "ذخیره شد" : "Saved"; }
     String noFieldNoCopy() {
-        return fa ? "کادر متنی پیدا نشد و کپی در حافظه خاموش است"
+        return fa ? "کادر متنی پیدا نشد و کپی در کلیپ‌بورد خاموش است"
                 : "No text field found and clipboard copy is off";
     }
     String versionLabel(String v, boolean faOnly) {

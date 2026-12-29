@@ -104,7 +104,7 @@ function emitPartial() {
   const c = committedText();
   let p = partial.filter(Boolean).join(' ').trim();
   p = p.replace(/(\.\.\.|…)\s*$/, '').trim();
-  if ((c || p) && (c !== lastCommittedText || p !== lastPartialText)) {
+  if (c !== lastCommittedText || p !== lastPartialText) {
     lastCommittedText = c;
     lastPartialText = p;
     try { Android.onPartial(c, p); } catch (e) {}

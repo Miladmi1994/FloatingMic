@@ -5,7 +5,7 @@
 ## خلاصه
 
 ‏تبدیل گفتار در میکروفون شناور کاملاً آفلاین و روی خود دستگاه است؛ صدا و متن
-هیچ‌جا ارسال نمی‌شوند. کد فعلی اندروید مجوز اینترنت یا نصب بسته ندارد و پیوند انتشارها را بیرون از برنامه باز می‌کند. حساب کاربری، تبلیغ، تحلیل‌گر و ردیاب هم
+هیچ‌جا ارسال نمی‌شوند. برنامه مجوز نصب بسته نمی‌خواهد. حساب کاربری، تبلیغ، تحلیل‌گر و ردیاب هم
 ندارد. سورس کامل همین‌جاست و تحت GPL-3.0 منتشر شده؛ هر ادعایی در این صفحه را
 می‌توانید در کد بررسی کنید.
 
@@ -13,6 +13,7 @@
 
 | مجوز | چرا |
 |---|---|
+| `INTERNET` | بررسی دستی نسخه در گیت‌هاب. دانلود با انتخاب کاربر به مدیر دانلود اندروید یا مرورگر سپرده می‌شود. |
 | `RECORD_AUDIO` (میکروفون) | فقط وقتی خودتان ضبط را شروع می‌کنید فعال می‌شود؛ صدا روی همان گوشی به متن تبدیل می‌شود و هیچ فایل صوتی ذخیره نمی‌شود. |
 | `SYSTEM_ALERT_WINDOW` (نمایش روی برنامه‌های دیگر) | برای دکمه/زبانهٔ شناور کنار صفحه، تا در هر برنامه‌ای در دسترس باشد. بدون آن دکمه‌ای روی بقیه برنامه‌ها نمی‌نشیند. |
 | دسترسی‌پذیری (`InsertAccessibilityService`) | اختیاری؛ برای درج گفتار، متن و محل انتخاب در کادر فعال را موقتاً روی دستگاه پردازش می‌کند. با روشن بودن کپی، متن در کلیپ‌بورد هم قرار می‌گیرد. |
@@ -79,7 +80,7 @@ Get-FileHash .\FloatingMic-3.0-fa-en.apk -Algorithm SHA256
 ## Summary (EN)
 
 FloatingMic's dictation is fully offline and on-device; audio and text are never
-sent anywhere. The current Android source requests neither internet nor package installation permission. GitHub releases open externally. No account, ads, analytics, or
+sent anywhere. Android builds request no package installation permission. No account, ads, analytics, or
 trackers. The full source is here under GPL-3.0; every claim on this page can be
 checked in the code.
 
@@ -87,6 +88,7 @@ checked in the code.
 
 | Permission | Why |
 |---|---|
+| `INTERNET` | Manual GitHub release checks. Downloads are handed to Android Download Manager or the browser on request. |
 | `RECORD_AUDIO` | Active only while you record; audio is transcribed on the phone and no audio file is stored. |
 | `SYSTEM_ALERT_WINDOW` (display over other apps) | For the floating edge button, so it is reachable inside every app. |
 | Accessibility (`InsertAccessibilityService`) | Optional. Processes focused text and selection temporarily on-device to insert speech. Clipboard copying is configurable under Dictation. |

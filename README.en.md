@@ -9,16 +9,16 @@
 FloatingMic turns Persian and English speech into text on your own phone/PC with the
 open-source [TinyASR](https://github.com/dkaraush/tinyasr) models and types it **live,
 as you speak**, into whatever app you are typing in — any app, without opening
-FloatingMic, and without internet. The current Android source opens releases externally and requests neither internet nor package installation permission.
+FloatingMic, and without internet. On Android, Settings → Updates checks GitHub on request and offers the APK matching your installed speech models.
 
 ## Download
 
 From this repo's [Releases](https://github.com/Miladmi1994/FloatingMic/releases):
 
-**Android v3.2 uses a new signing key.** Record your settings and uninstall older versions first.
+**Android v3.2 can upgrade directly to v3.3.** For v3.0 and v3.1, record your settings before uninstalling because the signing key changed in v3.2.
 
-- **Android 8+, Persian only** — `FloatingMic-3.2-fa-only.apk` (~42 MB)
-- **Android 8+, Persian + English** — `FloatingMic-3.2-fa-en.apk` (~74 MB; both models inside the APK)
+- **Android 8+, Persian only** — `FloatingMic-3.3-fa-only.apk`
+- **Android 8+, Persian + English** — `FloatingMic-3.3-fa-en.apk`
 - **Windows** — `FloatingMic-Windows-1.5.0.zip` (no installer; unzip, run `FloatingMic.exe`)
 
 Verify the file hash against that release's `SHA256SUMS` — how, in

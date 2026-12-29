@@ -695,6 +695,59 @@ public class LogicTest {
         eq("command normalize", "تمام",
                 SpeechText.normalizeCommand("  تمام. "));
 
+        eq("mixed Arabic letters", "خیلی", SpeechText.normalizeElongated("خيییليیی").replace('ي','ی'));
+        eq("mixed case run", "So", SpeechText.normalizeElongated("SoOOoo"));
+        eq("vowel with marks", "سلاَم", SpeechText.normalizeElongated("سلاَاَاَم"));
+        eq("spaced vowel tail", "عالی", SpeechText.normalizeElongated("عالی ی ی ی"));
+        eq("keep conjunctions", "من و و و تو", SpeechText.normalizeElongated("من و و و تو"));
+        eq("keep repeated words", "آره آره آره", SpeechText.normalizeElongated("آره آره آره"));
+        eq("unicode stop", "🎙 سلام", SpeechText.checkAutoStop("🎙 سلام، پايان‌ِ  ضَبط!", "پایان ضبط").text);
+        eq("stop punctuation", "سلام", SpeechText.checkAutoStop("سلام، تمام. نقطه!", "تمام نقطه").text);
+        eq("stop colloquial", "سلام", SpeechText.checkAutoStop("سلام تموم نقطه", "تمام نقطه").text);
+        eq("stop zwnj", "سلام", SpeechText.checkAutoStop("سلام پایان‌ضبط…", "پایان ضبط").text);
+        eq("stop elongated", "خوب", SpeechText.checkAutoStop("خوب تماااام", "تمام").text);
+        eq("stop Arabic numbers", "بله", SpeechText.checkAutoStop("بله پایان ۱۲", "پایان 12").text);
+        eq("stop punctuation inside phrase", "Hello, my friend.", SpeechText.checkAutoStop("Hello, my friend. Stop recording.", "stop recording").text);
+        eq("stop preserves command prefix", false, SpeechText.checkAutoStop("ناتمام!", "تمام").triggered);
+        eq("stop ignores invalid input", "", SpeechText.normalizeCommand(" …، ؟ "));
+        eq("stop rejects oversize", "", SpeechText.normalizeCommand("12345678901234567890123456789012345678901"));
+        testStopGate();
+        testReleases();
+        System.out.println("LogicTest: " + passed + " passed, " + failed + " failed");
+        if (failed > 0) System.exit(1);
+    }
+
+    private static void testStopGate() {
+        SpeechText.StopGate gate = new SpeechText.StopGate();
+        eq("hide command in partial", "متن", gate.offer("متن تمام", "تمام", 1000).text);
+        eq("confirm wait", 850L, gate.remaining("تمام", 1000, 900));
+        gate.offer("متن تمام", "تمام", 1500);
+        eq("duplicate does not reset", 0L, gate.remaining("تمام",1850,900));
+        eq("speech continues", 470L, gate.remaining("تمام", 1850,1800));
+        eq("command changed", -1L, gate.remaining("پایان", 1850,900));
+        gate.offer("متن تمام شد", "تمام", 1900);
+        eq("continued partial cancels", -1L, gate.remaining("تمام",3000,2500));
+        gate.offer("تمام", "تمام", 4000);
+        gate.offer("", "تمام", 4200);
+        eq("retracted partial cancels", -1L, gate.remaining("تمام",5000,4200));
+        gate.offer("تمام", "", 6000);
+        eq("disabled stop", -1L, gate.remaining("تمام",7000,6200));
+        gate.offer("تمام", "تمام", 7000);
+        eq("bounded noise extension", 0L, gate.remaining("تمام",9500,9490));
+        gate.reset();
+        eq("new recording resets", -1L, gate.remaining("تمام",10000,9490));
+
+    }
+
+    private static void testReleases() {
+        Strings fa = Strings.of("fa"), en = Strings.of("en");
+        String[] builds = {"FloatingMic-3.3-fa-en.apk", "FloatingMic-3.3-fa-only.apk"};
+        eq("release fa", builds[1], UpdateLogic.releaseAsset("v3.3", builds,true));
+        eq("release en", builds[0], UpdateLogic.releaseAsset("v3.3", builds,false));
+        eq("no mismatched version", null, UpdateLogic.releaseAsset("v3.4", builds,true));
+        eq("no mismatched model", null, UpdateLogic.releaseAsset("v3.3",new String[]{builds[0]},true));
+        eq("no prerelease", null, UpdateLogic.releaseAsset("v3.3-beta",builds,true));
+        eq("no redirected files", null, UpdateLogic.releaseAsset("v3.3",new String[]{"https://example.org/"+builds[0]},false));
         // --- v3.0 update logic ---
         eq("version newer", true, UpdateLogic.isNewer("v3.1", "3.0"));
         eq("version same", false, UpdateLogic.isNewer("3.0", "3.0"));
@@ -719,7 +772,5 @@ public class LogicTest {
                         && en.opacityValue(80).equals("80%")
                         && !fa.autoStop().isEmpty() && !en.updateCheck().isEmpty());
 
-        System.out.println("LogicTest: " + passed + " passed, " + failed + " failed");
-        if (failed > 0) System.exit(1);
     }
 }

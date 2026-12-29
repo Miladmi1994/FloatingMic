@@ -20,8 +20,8 @@ BT="$ANDROID_HOME/build-tools/34.0.0"
 AJAR="$ANDROID_HOME/platforms/android-34/android.jar"
 VARIANT="${VARIANT:-fa-en}"
 SIGN="${SIGN:-debug}"
-VERSION_CODE="${VERSION_CODE:-12}"
-VERSION_NAME="${VERSION_NAME:-3.2}"
+VERSION_CODE="${VERSION_CODE:-13}"
+VERSION_NAME="${VERSION_NAME:-3.3}"
 OUT_APK="${OUT_APK:-$PWD/../FloatingMic-${VERSION_NAME}-${VARIANT}.apk}"
 
 case "$VARIANT" in

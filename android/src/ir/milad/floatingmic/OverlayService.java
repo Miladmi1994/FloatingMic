@@ -129,7 +129,8 @@ public class OverlayService extends Service {
     private int edgeSize = ThemePrefs.EDGE_MEDIUM;
     private boolean flatTab = false;
     private int edgeOpacity = ThemePrefs.DEFAULT_EDGE_OPACITY;
-    private boolean autoStopArmed = false; // stop-command seen, confirming pause
+    private final SpeechText.StopGate stopGate = new SpeechText.StopGate();
+    private volatile long lastVoiceMs;
 
     // Engine (lazy + warm: created on expand/record, kept WARM_MS after
     // use for instant repeat dictations, then destroyed)
@@ -215,11 +216,9 @@ public class OverlayService extends Service {
             edgeSize = ThemePrefs.edgeSize(this);
             flatTab = ThemePrefs.flatTab(this);
             edgeOpacity = ThemePrefs.edgeOpacity(this);
-            if (ui == Ui.COLLAPSED) {
+            if (ui != Ui.RECORDING && ui != Ui.TRANSCRIBING) {
                 edgeRight = ThemePrefs.edgeRight(this);
                 tabYDp = ThemePrefs.tabYDp(this);
-            }
-            if (ui != Ui.RECORDING && ui != Ui.TRANSCRIBING) {
                 modelLang = ThemePrefs.modelLang(this);
                 if (webView != null && !modelLang.equals(engineLang)) {
                     destroyEngine(); // warm engine has the old model
@@ -470,6 +469,8 @@ public class OverlayService extends Service {
         main.removeCallbacks(recordingTick);
         main.removeCallbacks(transcribingTick);
         ui = Ui.COLLAPSED;
+        edgeRight = ThemePrefs.edgeRight(this);
+        tabYDp = ThemePrefs.tabYDp(this);
         applyUi(true);
         // A preloaded/warm engine gets a bounded warm window, then the
         // model is unloaded (idle stays empty).
@@ -710,7 +711,7 @@ public class OverlayService extends Service {
     private boolean finalizeWithLastPartial() {
         if (!liveBegan || lastPartial.isEmpty()) return false;
         boolean ok = InsertAccessibilityService.finishLive(
-                PunctuationCommands.process(stripStopCommand(lastPartial), true));
+                PunctuationCommands.process(lastPartial, true));
         liveBegan = false;
         return ok;
     }
@@ -732,23 +733,25 @@ public class OverlayService extends Service {
      * The pause avoids firing mid-phrase («تمام شد…») when a partial
      * momentarily ends at «تمام».
      */
-    private final Runnable autoStopRunnable = () -> {
-        autoStopArmed = false;
-        if (ui == Ui.RECORDING) stopRecordingAndTranscribe();
+    private final Runnable autoStopRunnable = new Runnable() {
+        @Override public void run() {
+            if (ui != Ui.RECORDING || !ThemePrefs.autoStopEnabled(OverlayService.this)) return;
+            long wait = stopGate.remaining(ThemePrefs.autoStopCommand(OverlayService.this),
+                    SystemClock.elapsedRealtime(), lastVoiceMs);
+            if (wait < 0) return;
+            if (wait > 0) main.postDelayed(this, wait);
+            else stopRecordingAndTranscribe();
+        }
     };
 
-    private void checkAutoStopPartial(String clean) {
-        if (ui != Ui.RECORDING || !ThemePrefs.autoStopEnabled(this)) return;
-        boolean hit = SpeechText.checkAutoStop(
-                clean, ThemePrefs.autoStopCommand(this)).triggered;
-        if (hit && !autoStopArmed) {
-            autoStopArmed = true;
-            main.removeCallbacks(autoStopRunnable);
-            main.postDelayed(autoStopRunnable, 900);
-        } else if (!hit && autoStopArmed) {
-            autoStopArmed = false;
-            main.removeCallbacks(autoStopRunnable);
-        }
+    private String checkAutoStopPartial(String clean) {
+        if (ui != Ui.RECORDING) return stripStopCommand(clean);
+        main.removeCallbacks(autoStopRunnable);
+        String command = ThemePrefs.autoStopEnabled(this) ? ThemePrefs.autoStopCommand(this) : "";
+        long now = SystemClock.elapsedRealtime();
+        SpeechText.StopResult result = stopGate.offer(clean, command, now);
+        if (result.triggered) main.postDelayed(autoStopRunnable, stopGate.remaining(command, now, lastVoiceMs));
+        return result.text;
     }
 
     private void startRecording() {
@@ -802,7 +805,8 @@ public class OverlayService extends Service {
         // Begin live insertion into the frozen field/selection
         // (provisional text replaces only the dictated region).
         liveBegan = InsertAccessibilityService.beginLive(snapshotStart, insertMode);
-        autoStopArmed = false;
+        stopGate.reset();
+        lastVoiceMs = 0;
         main.removeCallbacks(autoStopRunnable);
         lastPartial = "";
         partialCoalescer.reset();
@@ -842,6 +846,7 @@ public class OverlayService extends Service {
                 int n = rec.read(buf, 0, buf.length);
                 if (n <= 0) continue;
                 float rms = LiveTyping.rms(buf, n);
+                if (rms > 0.025f) lastVoiceMs = SystemClock.elapsedRealtime();
                 // Only a volatile write here; the 20 fps UI tick reads it.
                 level = Math.min(1f, rms * 4.5f);
                 if (totalSamples >= maxSamples) continue;
@@ -883,7 +888,7 @@ public class OverlayService extends Service {
     }
 
     private void cancelRecording() {
-        autoStopArmed = false;
+        stopGate.reset();
         main.removeCallbacks(autoStopRunnable);
         main.removeCallbacks(recordingTick);
         stopRecordingThread();
@@ -903,7 +908,7 @@ public class OverlayService extends Service {
     }
 
     private void stopRecordingAndTranscribe() {
-        autoStopArmed = false;
+        stopGate.reset();
         main.removeCallbacks(autoStopRunnable);
         main.removeCallbacks(recordingTick);
         stopRecordingThread();
@@ -1055,6 +1060,7 @@ public class OverlayService extends Service {
         webView = new WebView(this);
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
+        s.setBlockNetworkLoads(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
@@ -1066,7 +1072,7 @@ public class OverlayService extends Service {
                 if (ENGINE_HOST.equals(uri.getHost())) {
                     String name = uri.getPath() == null ? "" : uri.getPath().replaceFirst("^/", "");
                     if (name.isEmpty()) name = "engine.html";
-                    if (!name.matches("[A-Za-z0-9._-]+")) return null;
+                    if (!name.matches("[A-Za-z0-9._-]+")) return new WebResourceResponse("text/plain", "utf-8", null);
                     try {
                         // The English model ships gzip-compressed in the APK
                         // (en.tzf.gz, ~32 MB) and is unpacked on the fly;
@@ -1084,7 +1090,7 @@ public class OverlayService extends Service {
                         return new WebResourceResponse("text/plain", "utf-8", null);
                     }
                 }
-                return null;
+                return new WebResourceResponse("text/plain", "utf-8", null);
             }
 
             public void onPageFinished(WebView v, String url) {
@@ -1238,9 +1244,7 @@ public class OverlayService extends Service {
                 String tail = InsertLogic.cleanPartial(partial);
                 String clean = c.isEmpty() ? tail
                         : (tail.isEmpty() ? c : c + " " + tail);
-                if (clean.isEmpty()) return;
-                clean = maybeNormalize(clean);
-                checkAutoStopPartial(clean);
+                clean = checkAutoStopPartial(maybeNormalize(clean));
                 long now = SystemClock.elapsedRealtime();
                 // Coalesce field writes (<=1 per PARTIAL_MIN_INTERVAL_MS,
                 // trailing edge kept); a grown committed/stable prefix

@@ -55,6 +55,11 @@ public class MainActivity extends Activity {
     private TextView state, hint;
     private LinearLayout pages;
     private SegmentedControl tabs;
+    private VoiceMark mark;
+    private boolean dark;
+    private Typeface normal, boldFace;
+    private final int[] positions = new int[3];
+    private int checkId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,21 +71,21 @@ public class MainActivity extends Activity {
     // ---------- palette ----------
 
     private Palette resolvePalette() {
-        boolean dark = (getResources().getConfiguration().uiMode
+        dark = (getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         Palette pal = new Palette();
         if (dark) {
-            pal.bg = 0xFF0D1016; pal.card = 0xFF191E27; pal.container = 0xFF10151D;
-            pal.primary = 0xFF72EAC6; pal.onPrimary = 0xFF082C24;
-            pal.primaryContainer = 0xFF173C37; pal.onPrimaryContainer = 0xFF95F4D5;
-            pal.text = 0xFFF1F5FA; pal.sub = 0xFFADB8C7;
-            pal.outline = 0xFF475361; pal.divider = 0xFF2A323E;
+            pal.bg = 0xFF090D21; pal.card = 0xDC202747; pal.container = 0x66060B22;
+            pal.primary = 0xFFB4E4FF; pal.onPrimary = 0xFF121C45;
+            pal.primaryContainer = 0x604164BA; pal.onPrimaryContainer = 0xFFE6F8FF;
+            pal.text = 0xFFF6F8FF; pal.sub = 0xFFCDD6ED;
+            pal.outline = 0xFF8495BD; pal.divider = 0x29FFFFFF;
         } else {
-            pal.bg = 0xFFF2F5F6; pal.card = Color.WHITE; pal.container = 0xFFEEF2F4;
-            pal.primary = 0xFF006C58; pal.onPrimary = Color.WHITE;
-            pal.primaryContainer = 0xFFD8F6EC; pal.onPrimaryContainer = 0xFF005643;
-            pal.text = 0xFF14232A; pal.sub = 0xFF51626C;
-            pal.outline = 0xFF87999F; pal.divider = 0xFFDCE5E8;
+            pal.bg = 0xFFEFF2FF; pal.card = 0xDFFFFFFF; pal.container = 0x1243549A;
+            pal.primary = 0xFF4945AB; pal.onPrimary = Color.WHITE;
+            pal.primaryContainer = 0xDFFFFFFF; pal.onPrimaryContainer = 0xFF353B96;
+            pal.text = 0xFF161F45; pal.sub = 0xFF465077;
+            pal.outline = 0xFF828AB0; pal.divider = 0x22465692;
         }
         return pal;
     }
@@ -91,6 +96,9 @@ public class MainActivity extends Activity {
         p = resolvePalette();
         s = Strings.of(ThemePrefs.uiLang(this));
         rtl = s.fa;
+        normal = getResources().getFont(R.font.vazirmatn);
+        boldFace = Typeface.create(normal, Typeface.BOLD);
+        checkId++;
         getWindow().setStatusBarColor(p.bg);
         getWindow().setNavigationBarColor(p.bg);
         if (Build.VERSION.SDK_INT >= 23) {
@@ -103,20 +111,21 @@ public class MainActivity extends Activity {
 
         int scrollY = scroll != null ? scroll.getScrollY() : 0;
         LinearLayout shell = column();
-        shell.setBackgroundColor(p.bg);
+        shell.setBackground(new Glass(dark));
         shell.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         shell.setPadding(dp(16), dp(10), dp(16), 0);
         shell.addView(makeHeader(), wrap());
         tabs = new SegmentedControl(this);
+        tabs.asNavigation();
         tabs.configure(new String[]{rtl ? "خانه" : "Home", s.sectionDictation(),
                         rtl ? "تنظیمات" : "Settings"}, page, rtl,
                 p.card, p.primary, p.onPrimary, p.sub, p.divider, this::showPage);
-        LinearLayout.LayoutParams nav = new LinearLayout.LayoutParams(-1, dp(48));
-        nav.setMargins(0, dp(12), 0, dp(4));
-        shell.addView(tabs, nav);
+        LinearLayout.LayoutParams nav = new LinearLayout.LayoutParams(-1, dp(68));
+        nav.setMargins(dp(4), dp(6), dp(4), dp(12));
         scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        shell.addView(tabs, nav);
         pages = column();
         pages.setPadding(0, dp(12), 0, dp(28));
         scroll.addView(pages);
@@ -132,8 +141,16 @@ public class MainActivity extends Activity {
         styles.addView(makeThemeCard(1, ThemePrefs.THEME_ISLAND, s.themeIsland(), s.themeIslandSub()),
                 new LinearLayout.LayoutParams(0, -1, 1));
         home.addView(styles);
-        home.addView(sectionLabel(rtl ? "جای دکمه و ظاهر آن" : "Position & appearance"));
-        home.addView(makeEdgeSettingsCard());
+        LinearLayout placement = groupCard();
+        LinearLayout.LayoutParams placementLp = wrap();
+        placementLp.topMargin = dp(12);
+        View advanced = makeEdgeSettingsCard();
+        advanced.setBackground(null);
+        advanced.setVisibility(View.GONE);
+        placement.addView(actionRow(rtl ? "اندازه، موقعیت و شفافیت" : "Size, position & opacity",
+                v -> expand(placement, v, advanced)));
+        placement.addView(advanced);
+        home.addView(placement, placementLp);
         speech.addView(makeLanguageCard());
         speech.addView(sectionLabel(s.sectionInsert()));
         speech.addView(makeDictationCard());
@@ -146,9 +163,7 @@ public class MainActivity extends Activity {
         settings.addView(sectionLabel(s.sectionNotification()));
         settings.addView(makeNotificationCard());
         settings.addView(sectionLabel(s.sectionUpdate()));
-        LinearLayout releases = groupCard();
-        releases.addView(actionRow(s.updateCheck(), v -> openReleases()));
-        settings.addView(releases);
+        settings.addView(makeUpdates());
         TextView footer = text(s.footer() + "\n" + s.versionLabel(currentVersion(),
                 !ThemePrefs.hasEnglishModel(this)), 12, p.sub, false);
         footer.setGravity(Gravity.CENTER);
@@ -167,14 +182,30 @@ public class MainActivity extends Activity {
     }
 
     private void showPage(int index) {
+        int previous = page;
+        if (index != page) positions[page] = scroll.getScrollY();
         page = index;
         dismissEditor();
         for (int i = 0; i < pages.getChildCount(); i++) {
             pages.getChildAt(i).setVisibility(i == index ? View.VISIBLE : View.GONE);
         }
-        scroll.scrollTo(0, 0);
-        pages.setAlpha(0.55f);
-        pages.animate().alpha(1).setDuration(160).start();
+        scroll.post(() -> { if (page == index) scroll.scrollTo(0, positions[index]); });
+        pages.animate().cancel();
+        pages.setTranslationX(dp(22) * Integer.signum(index-previous) * (rtl ? -1 : 1));
+        pages.setTranslationY(dp(9));
+        pages.setAlpha(.16f);
+        pages.animate().alpha(1).translationX(0).translationY(0).setDuration(370)
+                .setInterpolator(SpringCurve.SETTLE::value).start();
+    }
+
+    private void expand(LinearLayout card, View header, View detail) {
+        boolean open = detail.getVisibility() == View.GONE;
+        android.transition.TransitionManager.beginDelayedTransition(card,
+                new android.transition.AutoTransition().setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER)
+                        .setDuration(260).setInterpolator(new android.view.animation.PathInterpolator(.2f,0,.2f,1)));
+        detail.setVisibility(open ? View.VISIBLE : View.GONE);
+        LinearLayout row = (LinearLayout) header;
+        row.getChildAt(row.getChildCount()-1).animate().rotation(open ? (rtl ? -90 : 90) : 0).setDuration(260).start();
     }
 
     private void dismissEditor() {
@@ -199,27 +230,32 @@ public class MainActivity extends Activity {
     private View makeDashboard() {
         LinearLayout card = column();
         card.setGravity(Gravity.CENTER_HORIZONTAL);
-        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setPadding(dp(12), dp(6), dp(12), dp(18));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF163F40, 0xFF12292F, 0xFF20243D});
-        bg.setCornerRadius(dp(24));
+                new int[]{0xD739376E, 0xCF141A42, 0xD01D4567});
+        bg.setCornerRadius(dp(34));
+        bg.setStroke(dp(1),0x65FFFFFF);
         card.setBackground(bg);
+        mark = new VoiceMark(this);
+        card.addView(mark, new LinearLayout.LayoutParams(-1, dp(134)));
         state = text("", 20, Color.WHITE, true);
         state.setGravity(Gravity.CENTER);
         card.addView(state);
-        card.addView(new VoiceMark(this), new LinearLayout.LayoutParams(-1, dp(82)));
-        hint = text("", 13, 0xFFD1E5E6, false);
+        hint = text("", 14, 0xFFDBE2FF, false);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, 0, 0, dp(14));
         card.addView(hint);
         toggleButton = new Button(this);
         toggleButton.setTextSize(16);
-        toggleButton.setTypeface(Typeface.DEFAULT_BOLD);
+        toggleButton.setTypeface(boldFace);
+        toggleButton.setTextDirection(rtl ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
         toggleButton.setAllCaps(false);
         toggleButton.setStateListAnimator(null);
         toggleButton.setMinHeight(dp(50));
-        toggleButton.setOnClickListener(v -> toggleService());
-        card.addView(toggleButton, wrap());
+        toggleButton.setOnClickListener(v -> { pressSettle(v); toggleService(); });
+        LinearLayout.LayoutParams button = wrap();
+        button.setMargins(dp(10),0,dp(10),0);
+        card.addView(toggleButton, button);
         return card;
     }
 
@@ -236,7 +272,7 @@ public class MainActivity extends Activity {
 
         // App mark on its dark squircle, like the launcher icon.
         FrameLayout mark = new FrameLayout(this);
-        mark.setBackground(rounded(0xFF101012, 14, 0, 0));
+        mark.setBackground(rounded(0xCC272E61, 16, 0x65FFFFFF, 1));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_logo);
         logo.setContentDescription(s.appName());
@@ -269,7 +305,7 @@ public class MainActivity extends Activity {
     private LinearLayout groupCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(p.card, 20, p.divider, 1));
+        card.setBackground(Glass.panel(dark, false, dp(24)));
         card.setPadding(0, dp(6), 0, dp(6));
         LinearLayout.LayoutParams lp = wrap();
         card.setLayoutParams(lp);
@@ -415,9 +451,7 @@ public class MainActivity extends Activity {
             boolean on = themes[i] == selected;
             themeCards[i].setSelected(on);
             themeCards[i].setBackground(ripple(
-                    rounded(on ? p.primaryContainer : p.card, 18,
-                            on ? p.primary : p.divider, 1),
-                    18, withAlpha(p.primary, 40)));
+                    Glass.panel(dark, on, dp(23)), 23, withAlpha(p.primary, 40)));
             TextView radio = themeRadios[i];
             if (on) {
                 radio.setText("✓");
@@ -454,13 +488,13 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(20), dp(12), dp(16), dp(12));
+        row.setPaddingRelative(dp(20), dp(12), dp(16), dp(12));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.addView(text(title, 16, p.text, false));
         if (sub != null && !sub.isEmpty()) {
             TextView d = text(sub, 13, p.sub, false);
-            d.setPadding(0, dp(2), dp(10), 0);
+            d.setPaddingRelative(0, dp(2), dp(10), 0);
             d.setLineSpacing(dp(3), 1f);
             texts.addView(d);
         }
@@ -496,6 +530,7 @@ public class MainActivity extends Activity {
         head.addView(valueLabel);
         row.addView(head);
         SeekBar bar = new SeekBar(this);
+        bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         bar.setMax(max - min);
         bar.setProgress(Math.max(min, Math.min(max, value)) - min);
         bar.setContentDescription(title);
@@ -504,13 +539,15 @@ public class MainActivity extends Activity {
             bar.setThumbTintList(ColorStateList.valueOf(p.primary));
         }
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            private boolean tracking;
             @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                 int v = progress + min;
                 valueLabel.setText(format.apply(v));
-                if (fromUser && !notifyOnReleaseOnly) listener.onInt(v);
+                if (fromUser && (!notifyOnReleaseOnly || !tracking)) listener.onInt(v);
             }
-            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override public void onStartTrackingTouch(SeekBar sb) { tracking = true; }
             @Override public void onStopTrackingTouch(SeekBar sb) {
+                tracking = false;
                 listener.onInt(sb.getProgress() + min);
             }
         });
@@ -563,11 +600,16 @@ public class MainActivity extends Activity {
         edit.setPadding(dp(14), dp(10), dp(14), dp(10));
         edit.setImeOptions(EditorInfo.IME_ACTION_DONE);
         edit.setInputType(InputType.TYPE_CLASS_TEXT);
+        edit.setTypeface(normal);
+        edit.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        edit.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         edit.setContentDescription(title);
         line.addView(edit, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         Button save = new Button(this);
         save.setText(s.save());
+        save.setTypeface(boldFace);
+        save.setStateListAnimator(null);
         save.setTextSize(14);
         save.setAllCaps(false);
         save.setTextColor(p.onPrimaryContainer);
@@ -578,7 +620,15 @@ public class MainActivity extends Activity {
         saveLp.setMarginStart(dp(10));
         save.setLayoutParams(saveLp);
         save.setOnClickListener(v -> {
-            listener.onText(edit.getText().toString());
+            String cmd = SpeechText.normalizeCommand(edit.getText().toString());
+            if (cmd.isEmpty()) {
+                edit.setError(rtl ? "یک فرمان معتبر تا ۴۰ نویسه وارد کن" : "Enter a command of up to 40 characters");
+                edit.requestFocus();
+                return;
+            }
+            listener.onText(cmd);
+            edit.setText(cmd);
+            dismissEditor();
             Toast.makeText(this, s.saved(), Toast.LENGTH_SHORT).show();
             edit.clearFocus();
         });
@@ -598,7 +648,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(20), dp(14), dp(16), dp(14));
+        row.setPaddingRelative(dp(20), dp(14), dp(16), dp(14));
         row.setClickable(true);
         row.setFocusable(true);
         row.setContentDescription(title);
@@ -610,6 +660,7 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0,
                         LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView chevron = text(rtl ? "‹" : "›", 22, p.sub, false);
+        chevron.setTextDirection(View.TEXT_DIRECTION_LTR);
         chevron.setGravity(Gravity.CENTER);
         row.addView(chevron);
         return row;
@@ -628,9 +679,9 @@ public class MainActivity extends Activity {
                 }));
         card.addView(divider());
         card.addView(segmentedRow(s.edgeSide(), "",
-                s.sideRight(), s.sideLeft(),
-                ThemePrefs.edgeRight(this) ? 0 : 1, index -> {
-                    ThemePrefs.setTabPosition(this, index == 0,
+                rtl ? s.sideRight() : s.sideLeft(), rtl ? s.sideLeft() : s.sideRight(),
+                ThemePrefs.edgeRight(this) == rtl ? 0 : 1, index -> {
+                    ThemePrefs.setTabPosition(this, (index == 0) == rtl,
                             ThemePrefs.tabYDp(this));
                     notifySettingsChanged();
                 }));
@@ -673,13 +724,17 @@ public class MainActivity extends Activity {
                         index == 1 ? InsertLogic.MODE_INSERT
                                 : InsertLogic.MODE_REPLACE_TO_END)));
         card.addView(divider());
-        card.addView(switchRow(s.autoStop(), s.autoStopSub(),
-                ThemePrefs.autoStopEnabled(this),
-                on -> ThemePrefs.setAutoStopEnabled(this, on)));
-        card.addView(divider());
-        card.addView(editRow(s.autoStopWord(),
+        View command = editRow(s.autoStopWord(),
                 ThemePrefs.autoStopCommand(this),
-                value -> ThemePrefs.setAutoStopCommand(this, value)));
+                value -> ThemePrefs.setAutoStopCommand(this, value));
+        command.setVisibility(ThemePrefs.autoStopEnabled(this) ? View.VISIBLE : View.GONE);
+        card.addView(switchRow(s.autoStop(), s.autoStopSub(),
+                ThemePrefs.autoStopEnabled(this), on -> {
+                    ThemePrefs.setAutoStopEnabled(this, on);
+                    android.transition.TransitionManager.beginDelayedTransition(card);
+                    command.setVisibility(on ? View.VISIBLE : View.GONE);
+                }));
+        card.addView(command);
         card.addView(divider());
         card.addView(switchRow(s.elongated(), s.elongatedSub(),
                 ThemePrefs.elongatedFix(this),
@@ -723,10 +778,83 @@ public class MainActivity extends Activity {
         catch (PackageManager.NameNotFoundException e) { return "–"; }
     }
 
-    private void openReleases() {
+    private View makeUpdates() {
+        LinearLayout card = groupCard();
+        String installed = currentVersion();
+        boolean faOnly = !ThemePrefs.hasEnglishModel(this);
+        TextView status = text(rtl ? "فقط با درخواست تو به گیت‌هاب وصل می‌شود." : "Connects to GitHub only when you check.", 14, p.sub, false);
+        status.setPadding(dp(18), dp(10), dp(18), dp(10));
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        card.addView(status);
+        Button check = new Button(this);
+        check.setAllCaps(false);
+        check.setTypeface(boldFace);
+        check.setTextSize(15);
+        check.setText(rtl ? "بررسی به‌روزرسانی" : "Check for updates");
+        check.setBackground(ripple(rounded(p.primary, 24, 0, 0), 24, 0x45FFFFFF));
+        check.setStateListAnimator(null);
+        check.setTextColor(p.onPrimary);
+        LinearLayout.LayoutParams lp = wrap();
+        lp.setMargins(dp(16), dp(4), dp(16), dp(6));
+        card.addView(check, lp);
+        TextView download = text("", 15, p.primary, true);
+        download.setPadding(dp(18), dp(14), dp(18), dp(14));
+        download.setGravity(Gravity.CENTER);
+        download.setVisibility(View.GONE);
+        card.addView(download);
+        check.setOnClickListener(v -> {
+            int id = ++checkId;
+            download.setVisibility(View.GONE);
+            check.setEnabled(false);
+            check.setAlpha(.55f);
+            status.setText(rtl ? "در حال بررسی گیت‌هاب…" : "Checking GitHub…");
+            new Thread(() -> {
+                ReleaseCheck response;
+                try { response = ReleaseCheck.fetch(installed, faOnly); }
+                catch (Exception ignored) { response = null; }
+                final ReleaseCheck result = response;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || checkId != id) return;
+                    check.setEnabled(true);
+                    check.setAlpha(1);
+                    if (result == null) {
+                        status.setText(rtl ? "بررسی انجام نشد. دوباره تلاش کن یا صفحهٔ نسخه‌ها را باز کن." : "Check failed. Retry or view releases on GitHub.");
+                    } else if (!result.newer) {
+                        status.setText(rtl ? "برنامه به‌روز است." : "You’re up to date.");
+                    } else if (result.download == null) {
+                        status.setText(rtl ? "نسخهٔ جدید منتشر شده، اما فایل مناسب این نسخه موجود نیست." : "Update available, but this build is missing.");
+                    } else {
+                        status.setText(Build.VERSION.SDK_INT >= 29
+                                ? (rtl ? "نسخهٔ جدید آماده است. فایل در پوشهٔ دانلودها ذخیره می‌شود." : "Update available. The file will be saved in Downloads.")
+                                : (rtl ? "نسخهٔ جدید آماده است. دانلود در مرورگر باز می‌شود." : "Update available. Download opens in your browser."));
+                        download.setText((rtl ? "دانلود " : "Download ") + "\u2066" + result.tag + "\u2069  ·  " + (faOnly ? s.persianOnly() : "فارسی + English"));
+                        download.setOnClickListener(button -> {
+                            if (Build.VERSION.SDK_INT < 29) { openLink(result.download); return; }
+                            Uri uri = Uri.parse(result.download);
+                            String file = uri.getLastPathSegment();
+                            try {
+                                android.app.DownloadManager manager = getSystemService(android.app.DownloadManager.class);
+                                manager.enqueue(new android.app.DownloadManager.Request(uri)
+                                        .setTitle(file)
+                                        .setMimeType("application/vnd.android.package-archive")
+                                        .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, file)
+                                        .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED));
+                                download.setVisibility(View.GONE);
+                                status.setText(rtl ? "دانلود به صف اضافه شد. پیشرفت آن را در دانلودهای گوشی ببین." : "Queued. Check Downloads for progress.");
+                            } catch (RuntimeException unavailable) { openLink(result.download); }
+                        });
+                        download.setVisibility(View.VISIBLE);
+                    }
+                });
+            }, "release-check").start();
+        });
+        card.addView(actionRow(s.updateCheck(), v -> openLink(ReleaseCheck.RELEASES)));
+        return card;
+    }
+
+    private void openLink(String url) {
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://github.com/Miladmi1994/FloatingMic/releases")));
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
         } catch (android.content.ActivityNotFoundException e) {
             Toast.makeText(this, rtl ? "مرورگر پیدا نشد" : "No browser available", Toast.LENGTH_SHORT).show();
         }
@@ -761,7 +889,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(20), dp(14), dp(16), dp(14));
+        row.setPaddingRelative(dp(16), dp(14), dp(14), dp(14));
         row.setClickable(true);
         row.setFocusable(true);
         row.setContentDescription(title);
@@ -772,12 +900,12 @@ public class MainActivity extends Activity {
 
         TextView dot = text("", 15, p.sub, true);
         dot.setGravity(Gravity.CENTER);
-        row.addView(dot, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        row.addView(dot, new LinearLayout.LayoutParams(dp(30), dp(30)));
         statusDots[index] = dot;
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setPadding(dp(14), 0, dp(10), 0);
+        texts.setPaddingRelative(dp(10), 0, dp(8), 0);
         texts.addView(text(title, 16, p.text, false));
         TextView d = text(desc, 13, p.sub, false);
         d.setPadding(0, dp(2), 0, 0);
@@ -787,13 +915,14 @@ public class MainActivity extends Activity {
 
         TextView pill = text("", 12, p.sub, true);
         pill.setGravity(Gravity.CENTER);
-        pill.setPadding(dp(12), dp(5), dp(12), dp(5));
+        pill.setPadding(dp(8), dp(5), dp(8), dp(5));
         row.addView(pill);
         statusPills[index] = pill;
 
         TextView chevron = text(rtl ? "‹" : "›", 22, p.sub, false);
         chevron.setGravity(Gravity.CENTER);
-        chevron.setPadding(dp(6), 0, dp(2), 0);
+        chevron.setTextDirection(View.TEXT_DIRECTION_LTR);
+        chevron.setPaddingRelative(dp(6), 0, dp(2), 0);
         row.addView(chevron);
         return row;
     }
@@ -837,12 +966,7 @@ public class MainActivity extends Activity {
             detail.setPadding(dp(18), 0, dp(18), dp(14));
             detail.setLineSpacing(dp(4), 1f);
             detail.setVisibility(View.GONE);
-            card.addView(actionRow(topics[i], v -> {
-                boolean open = detail.getVisibility() == View.GONE;
-                detail.setVisibility(open ? View.VISIBLE : View.GONE);
-                LinearLayout row = (LinearLayout) v;
-                row.getChildAt(row.getChildCount()-1).setRotation(open ? (rtl ? -90 : 90) : 0);
-            }));
+            card.addView(actionRow(topics[i], v -> expand(card, v, detail)));
             card.addView(detail);
         }
         return card;
@@ -852,11 +976,16 @@ public class MainActivity extends Activity {
 
     private TextView text(String value, int sp, int color, boolean bold) {
         TextView t = new TextView(this);
-        t.setTextDirection(rtl ? View.TEXT_DIRECTION_FIRST_STRONG_RTL : View.TEXT_DIRECTION_FIRST_STRONG_LTR);
+        t.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        t.setTextDirection(rtl ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
+        t.setTextAlignment(View.TEXT_ALIGNMENT_GRAVITY);
+        t.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        t.setTextLocale(rtl ? new java.util.Locale("fa") : java.util.Locale.ENGLISH);
+        t.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
         t.setText(value);
         t.setTextSize(sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTypeface(bold ? boldFace : normal);
         return t;
     }
 
@@ -916,12 +1045,16 @@ public class MainActivity extends Activity {
         renderPermission(2, hasAccessibility());
 
         boolean on = OverlayService.isRunning();
-        state.setText(on ? s.running() : (rtl ? "دکمهٔ شناور خاموش است" : "Floating button is off"));
+        mark.sync(on);
+        state.setText(on ? (rtl ? "آمادهٔ گفتار" : "Ready to dictate") : (rtl ? "تایپ صوتی" : "Voice typing"));
         hint.setText(on ? (rtl ? "برای ضبط، روی زبانهٔ کنار صفحه بزن" : "Tap the edge tab to start recording") : s.tagline());
         toggleButton.setText(on ? s.stopButton() : s.startButton());
-        toggleButton.setTextColor(on ? 0xFFFFCDC7 : 0xFF082C24);
-        toggleButton.setBackground(ripple(rounded(on ? 0xFF513239 : 0xFF72EAC6, 15, 0, 0),
-                15, withAlpha(Color.WHITE, 55)));
+        toggleButton.setTextColor(on ? Color.WHITE : 0xFF191E48);
+        GradientDrawable button = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                on ? new int[]{0x724B6599,0x6E705290} : new int[]{0xFFAFF1FF,0xFFCBC4FF});
+        button.setCornerRadius(dp(32));
+        button.setStroke(dp(1),0x9AFFFFFF);
+        toggleButton.setBackground(ripple(button,32,0x55FFFFFF));
     }
 
     /** Theme/language changes apply to the running overlay immediately. */

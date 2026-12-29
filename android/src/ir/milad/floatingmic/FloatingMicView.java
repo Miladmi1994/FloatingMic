@@ -37,7 +37,9 @@ public class FloatingMicView extends View {
     public static final int MODE_TRANSCRIBING = 3;
     public static final int MODE_DONE = 4;
 
-    private static final int BLACK = 0xFF0A0A0B;
+    private static final int BLACK = 0xFF11172D;
+    private android.graphics.Shader capsule;
+    private float capsuleHeight;
     private static final int WHITE = 0xFFF5F5F7;
     private static final int GREY = 0xFF9A9AA3;
     private static final int RED = 0xFFFF3B30;
@@ -376,8 +378,16 @@ public class FloatingMicView extends View {
                 ? dp(6) : r.height() / 2f;
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(BLACK);
-        paint.setAlpha(246);
+        if (capsule == null || capsuleHeight != r.height()) {
+            capsuleHeight = r.height();
+            capsule = new android.graphics.LinearGradient(0, r.top, 0, r.bottom,
+                    new int[]{0xFF454974, 0xFF181C39, 0xFF111832, 0xFF263558},
+                    new float[]{0,.32f,.82f,1}, android.graphics.Shader.TileMode.CLAMP);
+        }
+        if (!flatTab || theme != ThemePrefs.THEME_EDGE) paint.setShader(capsule);
+        paint.setAlpha(232);
         canvas.drawRoundRect(r, radius, radius, paint);
+        paint.setShader(null);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(dp(1));
         paint.setColor(WHITE);
@@ -500,7 +510,7 @@ public class FloatingMicView extends View {
             float v = shown[i] * grow;
             float bh = Math.max(barW, maxH * v);
             float x = left + slot * i + slot / 2f;
-            paint.setColor(shown[i] > 0.85f ? EMERALD : WHITE);
+            paint.setColor(shown[i] > 0.85f ? 0xFF81F1FF : 0xFFD8CCFF);
             paint.setAlpha(130 + (int) (125 * Math.min(1f, v)));
             rect.set(x - barW / 2f, cy - bh / 2f, x + barW / 2f, cy + bh / 2f);
             canvas.drawRoundRect(rect, barW / 2f, barW / 2f, paint);
@@ -536,7 +546,7 @@ public class FloatingMicView extends View {
         paint.setColor(color);
         paint.setAlpha(255);
         paint.setTypeface(Typeface.DEFAULT_BOLD);
-        paint.setTextSize(sp * getResources().getDisplayMetrics().scaledDensity);
+        paint.setTextSize(Math.min(dp(sp * 1.12f), sp * getResources().getDisplayMetrics().scaledDensity));
         paint.setTextAlign(Paint.Align.CENTER);
         Paint.FontMetrics fm = paint.getFontMetrics();
         canvas.drawText(s, cx, cy - (fm.ascent + fm.descent) / 2f, paint);

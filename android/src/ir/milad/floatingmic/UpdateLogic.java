@@ -40,7 +40,7 @@ final class UpdateLogic {
             if (name == null) continue;
             String lower = name.toLowerCase(java.util.Locale.ROOT);
             if (!lower.endsWith(".apk")) continue;
-            if (fallback == null) fallback = name;
+            if (lower.equals("floatingmic.apk")) fallback = name;
             boolean faEn = lower.contains("fa-en") || lower.contains("fa_en")
                     || lower.contains("fa+en");
             boolean faOnly = lower.contains("fa-only") || lower.contains("fa_only")
@@ -49,5 +49,16 @@ final class UpdateLogic {
             if (!persianOnly && faEn) return name;
         }
         return fallback;
+    }
+
+    static String releaseAsset(String tag, String[] names, boolean persianOnly) {
+        if (tag == null || !tag.matches("[vV]?[0-9]{1,6}(\\.[0-9]{1,6}){1,3}")) return null;
+        String version = tag.replaceFirst("^[vV]", "");
+        String expected = "FloatingMic-" + version + (persianOnly ? "-fa-only.apk" : "-fa-en.apk");
+        for (String name : names) {
+            if (expected.equals(name)) return name;
+            if (persianOnly && ("FloatingMic-" + version + "-fa.apk").equals(name)) return name;
+        }
+        return null;
     }
 }
