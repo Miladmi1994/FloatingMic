@@ -1,5 +1,8 @@
 #![windows_subsystem = "windows"]
+mod button;
 mod typing;
+use std::time::{Duration, Instant};
+use tao::event::{ElementState, MouseButton as Mouse};
 mod update;
 use global_hotkey::{
     hotkey::{HotKey, Modifiers},
@@ -42,8 +45,6 @@ enum Event {
     Reply(bool, Value),
     Focus(Option<RECT>),
     Action(String),
-    OverlayLoaded,
-    FinishHide(u64),
     Exit,
 }
 const ICON: &[u8] = include_bytes!("../app.rgba");
@@ -199,14 +200,6 @@ fn view(window: &Window, settings: bool, proxy: Proxy) -> wry::Result<WebView> {
             }
         })
         .with_initialization_script(include_str!("../bridge.js"))
-        .with_on_page_load_handler({
-            let loaded = proxy.clone();
-            move |event, _| {
-                if !settings && matches!(event, wry::PageLoadEvent::Finished) {
-                    let _ = loaded.send_event(Event::OverlayLoaded);
-                }
-            }
-        })
         .with_ipc_handler(move |req| {
             if let Ok(msg) = serde_json::from_str(req.body()) {
                 let _ = proxy.send_event(Event::Request(settings, msg));
@@ -269,8 +262,7 @@ fn corner_center(f: RECT, size: i32) -> POINT {
         y: f.top,
     }
 }
-// WebView transparency alone can leave an opaque frame on Windows. The
-// window region also excludes the invisible corners from mouse hit testing.
+// A layered popup uses per-pixel alpha for rendering and hit testing.
 fn configure_popup(win: &Window) -> windows::core::Result<()> {
     unsafe {
         let hwnd = HWND(win.hwnd() as _);
@@ -292,6 +284,7 @@ fn configure_popup(win: &Window) -> windows::core::Result<()> {
             hwnd,
             GWL_EXSTYLE,
             ((ex & !(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME).0)
+                | WS_EX_LAYERED.0
                 | WS_EX_TOOLWINDOW.0
                 | WS_EX_NOACTIVATE.0) as i32,
         );
@@ -314,29 +307,6 @@ fn show_mic(win: &Window, visible: bool) {
             HWND(win.hwnd() as _),
             if visible { SW_SHOWNOACTIVATE } else { SW_HIDE },
         );
-    }
-}
-fn clip_mic(win: &Window) {
-    unsafe {
-        let hwnd = HWND(win.hwnd() as _);
-        let mut outer = RECT::default();
-        let mut client = RECT::default();
-        let mut origin = POINT::default();
-        if GetWindowRect(hwnd, &mut outer).is_err()
-            || GetClientRect(hwnd, &mut client).is_err()
-            || !ClientToScreen(hwnd, &mut origin).as_bool()
-        {
-            return;
-        }
-        let x = origin.x - outer.left;
-        let y = origin.y - outer.top;
-        if client.right < 4 || client.bottom < 4 {
-            return;
-        }
-        let region = CreateEllipticRgn(x, y, x + client.right, y + client.bottom);
-        if !region.is_invalid() && SetWindowRgn(hwnd, Some(region), true) == 0 {
-            let _ = DeleteObject(region.into());
-        }
     }
 }
 fn pinned(v: &Value) -> Option<POINT> {
@@ -420,7 +390,6 @@ fn layout(win: &Window, s: &Value, field: Option<RECT>) {
         }
     };
     place_at(win, center, size.width);
-    clip_mic(win);
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -442,7 +411,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_visible(false)
         .with_focusable(false)
         .with_focused(false)
-        .with_transparent(true)
+        .with_inner_size(LogicalSize::new(34, 34))
         .with_decorations(false)
         .with_undecorated_shadow(false)
         .with_minimizable(false)
@@ -461,7 +430,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build(&events)?;
     let mut field = None;
     layout(&bar, &s, field);
-    let overlay = view(&bar, false, proxy.clone())?;
+    // Keep the speech engine alive independently of the visible button.
+    let engine = WindowBuilder::new()
+        .with_visible(false)
+        .with_skip_taskbar(true)
+        .with_inner_size(LogicalSize::new(34, 34))
+        .build(&events)?;
+    let overlay = view(&engine, false, proxy.clone())?;
     let mut settings = None;
     let tray = TrayIconBuilder::new()
         .with_tooltip("FloatingMic")
@@ -510,10 +485,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut dragging = false;
     let mut drag_field = None;
     let mut shown = s["enabled"] == true && s["onlyInTextField"] != true;
-    let mut hide_generation = 0u64;
+    let mut press: Option<(POINT, POINT)> = None;
+    let mut state = String::from("idle");
+    let mut fade = if shown { 1.0f32 } else { 0.0 };
+    let mut last = Instant::now();
+    button::draw(&bar, &s, &state, fade)?;
     show_mic(&bar, shown);
     events.run(move |event, _, flow| {
+        let _keep_alive = &engine;
+        let goal = if shown { 1.0 } else { 0.0 };
+        let now = Instant::now();
         *flow = ControlFlow::Wait;
+        if fade != goal {
+            let elapsed = now.duration_since(last);
+            if elapsed >= Duration::from_millis(12) {
+                let step = elapsed.as_secs_f32() / 0.15;
+                fade = if shown {
+                    (fade + step).min(1.)
+                } else {
+                    (fade - step).max(0.)
+                };
+                last = now;
+                let _ = button::draw(&bar, &s, &state, fade);
+                if fade == 0. {
+                    show_mic(&bar, false);
+                }
+            }
+            if fade != goal {
+                *flow = ControlFlow::WaitUntil(last + Duration::from_millis(15));
+            }
+        }
         let mut changed = false;
         match event {
             Tao::WindowEvent {
@@ -533,17 +534,85 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 *flow = ControlFlow::Exit;
                 return;
             }
-            Tao::UserEvent(Event::OverlayLoaded) => {
-                if shown {
-                    emit(&overlay, json!({"event":"Visibility","data":true}));
+            Tao::WindowEvent {
+                window_id,
+                event: WindowEvent::CursorEntered { .. },
+                ..
+            } if window_id == bar.id() => {
+                let _ = jobs.send(Job::Hover);
+                return;
+            }
+            Tao::WindowEvent {
+                window_id,
+                event:
+                    WindowEvent::MouseInput {
+                        button: Mouse::Right,
+                        state: ElementState::Released,
+                        ..
+                    },
+                ..
+            } if window_id == bar.id() => {
+                tray.show_menu();
+                return;
+            }
+            Tao::WindowEvent {
+                window_id,
+                event:
+                    WindowEvent::MouseInput {
+                        button: Mouse::Left,
+                        state: ElementState::Pressed,
+                        ..
+                    },
+                ..
+            } if window_id == bar.id() && shown => {
+                let mut pt = POINT::default();
+                let mut center = POINT::default();
+                if unsafe {
+                    GetCursorPos(&mut pt).is_ok()
+                        && ClientToScreen(HWND(bar.hwnd() as _), &mut center).as_bool()
+                } {
+                    let r = bar.inner_size().width as i32 / 2;
+                    center.x += r;
+                    center.y += r;
+                    press = Some((pt, center));
+                    drag_field = field;
                 }
                 return;
             }
-            Tao::UserEvent(Event::FinishHide(gen)) => {
-                if gen == hide_generation && !shown {
-                    show_mic(&bar, false);
+            Tao::WindowEvent {
+                window_id,
+                event:
+                    ev @ (WindowEvent::CursorMoved { .. }
+                    | WindowEvent::MouseInput {
+                        button: Mouse::Left,
+                        state: ElementState::Released,
+                        ..
+                    }),
+                ..
+            } if window_id == bar.id() && press.is_some() => {
+                let release = matches!(ev, WindowEvent::MouseInput { .. });
+                let (start, mut center) = press.unwrap();
+                let mut pt = POINT::default();
+                if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+                    let (dx, dy) = (pt.x - start.x, pt.y - start.y);
+                    dragging |= (dx as f64).hypot(dy as f64) >= 5. * bar.scale_factor();
+                    if dragging {
+                        center.x += dx;
+                        center.y += dy;
+                        let size = bar.inner_size().width as i32;
+                        place_at(&bar, center, size);
+                        if release {
+                            save_position(&mut s, drag_field, size, center);
+                            changed = true;
+                        }
+                    } else if release && shown && !listening {
+                        emit(&overlay, json!({"event":"Toggle"}));
+                    }
                 }
-                return;
+                if release {
+                    press = None;
+                    dragging = false;
+                }
             }
             Tao::UserEvent(Event::Action(a)) => match a.as_str() {
                 "toggle" if !listening => emit(&overlay, json!({"event":"Toggle"})),
@@ -572,7 +641,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Tao::UserEvent(Event::Focus(v)) => {
                 field = v;
                 if !active
-                    && !dragging
+                    && press.is_none()
                     && s["enabled"] == true
                     && (field.is_some() || s["onlyInTextField"] != true)
                 {
@@ -584,7 +653,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 event: WindowEvent::Resized(_),
                 ..
             } if window_id == bar.id() => {
-                clip_mic(&bar);
+                let _ = button::draw(&bar, &s, &state, fade);
                 return;
             }
             Tao::WindowEvent {
@@ -641,28 +710,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         return;
                     }
                     _ if is_settings => return,
-                    "dragMove" | "dragEnd" => {
-                        let mut point = POINT::default();
-                        let size = bar.inner_size().width as i32;
-                        if unsafe { GetCursorPos(&mut point) }.is_ok() {
-                            let offset = |i: usize| {
-                                (d[i].as_f64().unwrap_or(0.0).clamp(-0.5, 0.5) * size as f64)
-                                    .round() as i32
-                            };
-                            point.x -= offset(0);
-                            point.y -= offset(1);
-                            if !dragging {
-                                drag_field = field;
-                            }
-                            if cmd == "dragEnd" {
-                                save_position(&mut s, drag_field, size, point);
-                            }
-                            place_at(&bar, point, size);
-                        }
-                        dragging = cmd == "dragMove";
-                        changed = !dragging;
-                    }
                     "setState" => {
+                        state = d.as_str().unwrap_or("idle").to_owned();
+                        let _ = button::draw(&bar, &s, &state, fade);
                         active = d == "recording" || d == "transcribing";
                         if d == "recording" {
                             let _ = jobs.send(Job::Start(
@@ -733,6 +783,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if want && !dragging {
                 layout(&bar, &s, field);
             }
+            let _ = button::draw(&bar, &s, &state, fade);
             for (event, data) in [
                 ("Language", &s),
                 ("SettingsUpdated", &s),
@@ -748,19 +799,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if want != shown {
             shown = want;
-            hide_generation += 1;
+            last = Instant::now();
             if shown {
                 show_mic(&bar, true);
-                emit(&overlay, json!({"event":"Visibility","data":true}));
             } else {
-                emit(&overlay, json!({"event":"Visibility","data":false}));
-                let gen = hide_generation;
-                let p = proxy.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(180));
-                    let _ = p.send_event(Event::FinishHide(gen));
-                });
+                press = None;
+                if fade == 0. {
+                    show_mic(&bar, false);
+                }
             }
+            *flow = ControlFlow::WaitUntil(last + Duration::from_millis(15));
         }
     })
 }

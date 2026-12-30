@@ -17,16 +17,18 @@
 
 ‏از بخش [Releases](https://github.com/Miladmi1994/FloatingMic/releases) همین مخزن:
 
-**از ۳٫۲ و ۳٫۳ مستقیماً به ۳٫۴ به‌روزرسانی کن.** برای ۳٫۰ و ۳٫۱ به دلیل تغییر کلید، پیش از حذف نسخهٔ قدیمی تنظیماتت را یادداشت کن.
+برای ارتقا از اندروید ۳٫۰ و ۳٫۱ به دلیل تغییر کلید، پیش از حذف نسخهٔ قدیمی تنظیماتت را یادداشت کن.
 
-- ‏**اندروید ۸+، فقط فارسی** — [FloatingMic-3.5-fa-only.apk](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.5/FloatingMic-3.5-fa-only.apk)
-- ‏**اندروید ۸+، فارسی + انگلیسی** — [FloatingMic-3.5-fa-en.apk](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.5/FloatingMic-3.5-fa-en.apk)
-- ‏**ویندوز** — [FloatingMic-Windows.zip](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.5.1/FloatingMic-Windows.zip) (بسته را کامل استخراج کن و `FloatingMic.exe` را اجرا کن؛ نیازمند WebView2)
+- ‏**اندروید ۸+، فقط فارسی** — [FloatingMic-3.6-fa-only.apk](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.6/FloatingMic-3.6-fa-only.apk)
+- ‏**اندروید ۸+، فارسی + انگلیسی** — [FloatingMic-3.6-fa-en.apk](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.6/FloatingMic-3.6-fa-en.apk)
+- ‏**ویندوز** — [FloatingMic-Windows.zip](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.6/FloatingMic-Windows.zip) (بسته را کامل استخراج کن و `FloatingMic.exe` را اجرا کن؛ نیازمند WebView2)
 
 ‏بعد از دانلود، هش فایل را با `SHA256SUMS` همان ریلیز بررسی کن؛ روش کار در
 [SECURITY.md](SECURITY.md) آمده. اگر Play Protect فایل را مضر تشخیص داد، نصب را متوقف کن.
 
 ## چه‌کار می‌کند؟
+
+در حالت دیکتهٔ فارسی، [واژه‌نامهٔ مشترک](glossary/terms.txt) در تایپ زنده و متن نهایی تلفظ‌هایی مثل «چت جی پی تی» و «گیت‌هاب» را به `ChatGPT` و `GitHub` تبدیل می‌کند. این قابلیت روی خروجی متنی مدل کار می‌کند و در نسخهٔ فقط فارسی هم در دسترس است. برای بازسازی جدول‌های هر دو پلتفرم پس از ویرایش واژه‌نامه، `python glossary/generate.py` را اجرا کن.
 
 - ‏تبدیل گفتار به متن **فارسی + انگلیسی**، کاملاً آفلاین روی خود دستگاه
 - ‏**تایپ زنده** همزمان با صحبت؛ اصلاح‌های مدل درجا روی همان متن اعمال می‌شود

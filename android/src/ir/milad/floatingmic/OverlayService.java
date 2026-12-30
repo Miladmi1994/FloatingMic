@@ -772,6 +772,11 @@ public class OverlayService extends Service {
         if (ThemePrefs.elongatedFix(this)) {
             text = SpeechText.normalizeElongated(text);
         }
+        return text;
+    }
+
+    // Check the spoken stop phrase before a glossary entry can rewrite it.
+    private String applyTerms(String text) {
         if (ThemePrefs.LANG_FA.equals(modelLang) && ThemePrefs.englishTerms(this)) {
             text = EnglishTerms.apply(text, ThemePrefs.englishTermsCustom(this));
         }
@@ -1316,7 +1321,7 @@ public class OverlayService extends Service {
                 String tail = InsertLogic.cleanPartial(partial);
                 String clean = c.isEmpty() ? tail
                         : (tail.isEmpty() ? c : c + " " + tail);
-                clean = checkAutoStopPartial(maybeNormalize(clean));
+                clean = applyTerms(checkAutoStopPartial(maybeNormalize(clean)));
                 long now = SystemClock.elapsedRealtime();
                 // Coalesce field writes (<=1 per PARTIAL_MIN_INTERVAL_MS,
                 // trailing edge kept); a grown committed/stable prefix
@@ -1346,9 +1351,9 @@ public class OverlayService extends Service {
                 main.removeCallbacks(engineTimeout);
                 main.removeCallbacks(flushPartialRunnable);
                 partialCoalescer.reset();
-                String t = PunctuationCommands.process(
+                String t = applyTerms(PunctuationCommands.process(
                         stripStopCommand(maybeNormalize(
-                                InsertLogic.cleanPartial(text))), true);
+                                InsertLogic.cleanPartial(text))), true));
                 if (t.isEmpty()) {
                     if (liveBegan) InsertAccessibilityService.finishLive("");
                     liveBegan = false;

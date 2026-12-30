@@ -28,6 +28,12 @@ public class LogicTest {
     }
 
     public static void main(String[] args) {
+        eq("long acronyms", "ChatGPT و CI/CD روی GitHub", EnglishTerms.apply("چت جی پی تی و سی آی سی دی روی گیتهاب", ""));
+        eq("suffixes", "API‌ها و pull request‌های من", EnglishTerms.apply("ایپی‌آی‌ها و پول ریکوست‌های من", ""));
+        eq("exclude entire phrase", "گیت هاب و گیت‌هاب", EnglishTerms.apply("گیت هاب و گیت‌هاب", "-گیتهاب"));
+        eq("ordinary words", "این کار را پیش ببر، راست میگی؟", EnglishTerms.apply("این کار را پیش ببر، راست میگی؟", ""));
+        eq("domains", "Google Play و GitHub Actions، MRI", EnglishTerms.apply("گوگل پلی و گیت هاب اکشنز، ام آر آی", ""));
+        eq("boundaries", "Git\nهاب، GH", EnglishTerms.apply("گیت\nهاب، گیت‌هاب", "گیتهاب=GH"));
         // --- emoji commands: counts, with/without ایموجی and تا ---
         emoji("سه تا ایموجی خنده", "😂😂😂");
         emoji("دو تا قلب", "❤️❤️");

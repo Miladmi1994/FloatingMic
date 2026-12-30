@@ -454,6 +454,9 @@ function publishLive(flush) {
   const display = stableTracker.observe(
     committedWords, partialWords, Date.now(), !!flush);
   liveTargetText = cleanSpeech(wordsText(display));
+  if (recordingLang === 'fa' && englishTermsEnabled && window.EnglishTerms) {
+    liveTargetText = window.EnglishTerms.applyEnglishTerms(liveTargetText, englishTermsCustom);
+  }
   if (heldTimer !== null) { clearTimeout(heldTimer); heldTimer = null; }
   if (flush) {
     liveCoalescer.flush(liveTargetText);
