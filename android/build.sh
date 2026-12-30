@@ -1,15 +1,13 @@
 #!/bin/bash
 # Manual APK build (no Gradle): aapt2 -> javac -> d8 -> zipalign -> apksigner
 #
-# Variants:
-#   VARIANT=fa-en  Persian+English models (default)
-#   VARIANT=fa     Persian-only (en.tzf.gz excluded, ~32MB smaller)
+# Unified APK: Persian bundled; optional packs installed on demand.
 # Signing:
 #   SIGN=debug     debug keystore (default)
 #   SIGN=release   ../release/floatingmic-release.keystore, alias floatingmic,
 #                  password read from ../release/keystore-password.txt
 #                  (passed to apksigner via env, never printed)
-# Output: OUT_APK, default ../FloatingMic-<version>-<variant>.apk
+# Output: OUT_APK, default ../FloatingMic-<version>.apk
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -18,28 +16,20 @@ export ANDROID_HOME="${ANDROID_HOME:-$PWD/../.tools/sdk}"
 export PATH="$JAVA_HOME/bin:$PATH"
 BT="$ANDROID_HOME/build-tools/34.0.0"
 AJAR="$ANDROID_HOME/platforms/android-34/android.jar"
-VARIANT="${VARIANT:-fa-en}"
 SIGN="${SIGN:-debug}"
-VERSION_CODE="${VERSION_CODE:-16}"
-VERSION_NAME="${VERSION_NAME:-3.6}"
-OUT_APK="${OUT_APK:-$PWD/../FloatingMic-${VERSION_NAME}-${VARIANT}.apk}"
-
-case "$VARIANT" in
-  fa|fa-en) ;;
-  *) echo "VARIANT must be fa or fa-en" >&2; exit 1 ;;
-esac
+VERSION_CODE="${VERSION_CODE:-17}"
+VERSION_NAME="${VERSION_NAME:-3.7}"
+OUT_APK="${OUT_APK:-$PWD/../FloatingMic-${VERSION_NAME}.apk}"
 
 rm -rf build
 mkdir -p build/gen build/classes build/dex build/assets
 
-echo "== stage assets (variant: $VARIANT) =="
-for f in assets/*; do
-  base="$(basename "$f")"
-  if [ "$VARIANT" = "fa" ] && [ "$base" = "en.tzf.gz" ]; then
-    echo "   exclude $base (Persian-only)"
-    continue
-  fi
-  cp "$f" "build/assets/$base"
+echo "== stage assets =="
+for base in engine.html packs.json dictation.js lid.js fa.tzf silero_vad.onnx tinyasr.wasm tinyasr-relaxed.wasm; do
+  cp "assets/$base" "build/assets/$base"
+done
+for base in speech-text.js emoji-commands.js punctuation-commands.js english-terms.js; do
+  cp "../windows/$base" "build/assets/$base"
 done
 ls -lh build/assets
 

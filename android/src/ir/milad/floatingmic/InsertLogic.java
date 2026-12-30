@@ -33,6 +33,7 @@ final class InsertLogic {
     static final int MODE_REPLACE_TO_END = 0;
     /** Cursor moved back: dictation inserts at the cursor, tail kept. */
     static final int MODE_INSERT = 1;
+    static final int MODE_APPEND = 2;
 
     private InsertLogic() {}
 
@@ -286,17 +287,15 @@ final class InsertLogic {
     }
 
     /**
-     * Range a dictation actually replaces. A non-empty selection always
-     * wins as-is. A bare cursor before the end expands to cursor -> end
-     * only in replace-to-end mode and only when {@code applyReplace}
-     * (final text, or a partial once stable text exists); before that
-     * the range stays a bare cursor so the tail remains visible.
+     * Append ignores the selection. Otherwise a non-empty selection wins.
+     * A bare cursor expands to the end only for replace-to-end when
+     * the caller is ready to display the hypothesis.
      */
     static int[] dictationRange(String baseText, int selStart, int selEnd,
                                 int mode, boolean applyReplace) {
         String base = baseText == null ? "" : baseText;
         int[] sel = normalizeSelection(base, selStart, selEnd);
-        if (!usable(sel)) return new int[]{base.length(), base.length()};
+        if (mode == MODE_APPEND || !usable(sel)) return new int[]{base.length(), base.length()};
         if (sel[1] > sel[0]) return sel; // selection replacement, both modes
         if (mode == MODE_REPLACE_TO_END && applyReplace
                 && sel[0] < base.length()) {
@@ -320,7 +319,7 @@ final class InsertLogic {
         int[] sel = normalizeSelection(cur, selStart, selEnd);
         boolean bareCursor = !usable(sel) || sel[1] == sel[0];
         int[] range = dictationRange(cur, selStart, selEnd, mode, true);
-        return computeRange(cur, range[0], range[1], insert, bareCursor);
+        return computeRange(cur, range[0], range[1], insert, bareCursor || mode == MODE_APPEND);
     }
 
     private static Result computeRange(String current, int selStart, int selEnd,
@@ -372,11 +371,8 @@ final class InsertLogic {
     }
 
     /**
-     * Live partial in an insertion mode. In replace-to-end mode the
-     * tail is only replaced once {@code stable} (committed text has
-     * arrived); earlier partials display inserted at the cursor with
-     * the tail still visible, and an empty partial always shows the
-     * untouched original — a provisional guess never deletes the tail.
+     * The overlay passes stable=true from the first visible partial.
+     * An empty partial always restores the original text.
      */
     static Result liveUpdate(String baseText, int selStart, int selEnd,
                              String provisional, int mode, boolean stable) {
@@ -384,12 +380,9 @@ final class InsertLogic {
         String prov = provisional == null ? "" : provisional;
         int[] sel = normalizeSelection(base, selStart, selEnd);
         boolean bareCursor = !usable(sel) || sel[1] == sel[0];
-        if (prov.isEmpty() && mode == MODE_REPLACE_TO_END && bareCursor) {
-            int cursor = usable(sel) ? sel[0] : base.length();
-            return new Result(base, cursor, cursor);
-        }
+        if (prov.isEmpty()) return finalResult(base, selStart, selEnd, "", mode);
         int[] range = dictationRange(base, selStart, selEnd, mode, stable);
-        return computeRange(base, range[0], range[1], prov, bareCursor);
+        return computeRange(base, range[0], range[1], prov, bareCursor || mode == MODE_APPEND);
     }
 
     /**

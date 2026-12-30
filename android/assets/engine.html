@@ -2,6 +2,12 @@
 <html lang="fa">
 <head><meta charset="utf-8"><title>TinyASR engine</title></head>
 <body>
+<script src="speech-text.js"></script>
+<script src="emoji-commands.js"></script>
+<script src="punctuation-commands.js"></script>
+<script src="english-terms.js"></script>
+<script src="dictation.js"></script>
+<script src="lid.js"></script>
 <script>
 'use strict';
 // TinyASR WASM engine, live-streaming session edition.
@@ -25,7 +31,7 @@
 //   Android.onReady(loadMs)                 model loaded
 //   Android.onPartial(committed, partial, id)   stable words, provisional words
 //   Android.onResult(text, id)                  final text
-//   Android.onError(msg)
+//   Android.onError(msg, id)   -1 for model preload errors
 //
 // Streaming uses TinyASR's native session API (tinyasr_session_*): push
 // returns JSON events — "commit" (final words, appended; this is the
@@ -39,7 +45,7 @@ let MEM = null;        // wasm memory
 let model = 0;         // tinyasr_load handle
 let session = 0;       // tinyasr_session handle, 0 = none yet
 let wantStream = false;
-let messageId = 0;
+let messageId = 0, prefs = {};
 let buffered = [];     // Float32Array chunks waiting for the session
 let fileMode = false;  // session failed -> buffer everything, transcribe at end
 let committed = [];    // final words (stable prefix, never rewritten)
@@ -47,8 +53,14 @@ let partial = [];      // provisional words (open + tail)
 let lastCommittedText = '';
 let lastPartialText = '';
 const params = new URLSearchParams(location.search);
-const LANG = params.get('lang') === 'en' ? 'en' : 'fa';
-const MODEL_FILE = LANG === 'en' ? 'en.tzf' : 'fa.tzf';
+const chosen = params.get('lang') || 'fa';
+let LANG = chosen, loadedLang = '', detecting = null, voiced = 0, epoch = 0;
+async function readAsset(name) {
+  const path=name.endsWith('.tzf') && name!=='fa.tzf' ? 'selected.tzf?lang='+encodeURIComponent(name.slice(0,-4)) : name;
+  const r=await fetch(path,{cache:'no-store'});
+  if(!r.ok) throw Error('Missing model');
+  return r.arrayBuffer();
+}
 const T0 = performance.now();
 
 const mem = () => new Uint8Array(MEM.buffer);
@@ -108,7 +120,8 @@ function emitPartial() {
   if (c !== lastCommittedText || p !== lastPartialText) {
     lastCommittedText = c;
     lastPartialText = p;
-    try { Android.onPartial(c, p, messageId); } catch (e) {}
+    const raw=liveText();
+    Android.onPartial(raw, Dictation.process(raw,LANG,prefs,false), c.length, messageId);
   }
 }
 
@@ -171,16 +184,20 @@ function startSession() {
     const lang = putBytes(new TextEncoder().encode(LANG + '\0'));
     // beam 1 (greedy full-context pass): fastest; streaming text is greedy anyway.
     session = x.tinyasr_session_new(model, lang[0], x.tinyasr_clock(), 1, 0, err, 512);
-    if (!session) throw new Error(readStr(err) || 'tinyasr_session_new failed');
-    drainBufferedToSession();
+    x.tinyasr_dealloc(lang[0],lang[1]);
+    x.tinyasr_dealloc(err,512);
+    if (!session) fileMode=true;
   } catch (e) {
     // No streaming session: keep buffering, transcribe as a file at finish.
     session = 0;
     fileMode = true;
   }
+  if (session) drainBufferedToSession();
 }
 
 function resetDictation() {
+  epoch++; detecting=null; voiced=0;
+  LANG=chosen;
   if (session && x && x.tinyasr_session_free) {
     try { x.tinyasr_session_free(session); } catch (e) {}
   }
@@ -193,37 +210,63 @@ function resetDictation() {
   // fileMode is a property of the loaded model, not the dictation: keep it.
 }
 
-const ready = (async () => {
-  try {
-    // Fetch wasm + model + VAD in parallel (the English model is also
-    // gzip-unpacked by the Java interceptor during its fetch); the old
-    // page fetched them strictly one after another.
-    const modelP = fetch(MODEL_FILE).then(r => r.arrayBuffer());
-    const vadP = fetch('silero_vad.onnx').then(r => r.arrayBuffer());
-    x = await instantiate();
+async function loadModel(lang, expected) {
+    if (loadedLang===lang && model) return;
+    const [wasm,bytes,vad]=await Promise.all([instantiate(),readAsset(lang+'.tzf'),readAsset('silero_vad.onnx')]);
+    if(expected!=null && expected!==epoch) return;
+    if(model) x.tinyasr_free(model);
+    model=0; fileMode=false; loadedLang='';
+    x = wasm;
     MEM = x.memory;
-    const modelBytes = new Uint8Array(await modelP);
-    const vadBytes = new Uint8Array(await vadP);
+    const modelBytes = new Uint8Array(bytes);
+    const vadBytes = new Uint8Array(vad);
     const mp = putBytes(modelBytes);
     const vp = putBytes(vadBytes);
     const err = x.tinyasr_alloc(512); mem()[err] = 0;
     model = x.tinyasr_load(mp[0], mp[1], vp[0], vp[1], err, 512);
     if (!model) throw new Error(readStr(err) || 'tinyasr_load failed');
+    loadedLang=lang;
+}
+function identify() {
+  if (detecting) return detecting;
+  const expected=epoch;
+  detecting=(async()=>{
+    let code=await detectLanguage(readAsset,mergeChunks(buffered.slice(-192)),prefs.languages||[]).catch(()=>'fa');
+    if (epoch!==expected) return;
+    try { await loadModel(code,expected); }
+    catch (error) {
+      if (epoch!==expected) return;
+      if (code==='fa') throw error;
+      code='fa';
+      await loadModel(code,expected);
+    }
+    if (epoch!==expected || !wantStream) return;
+    LANG=code;
+    startSession();
+  })();
+  detecting.catch(e=>{if(epoch===expected) Android.onError(String(e),messageId);});
+  return detecting;
+}
+const ready = (async () => {
+  try {
+    if (chosen==='auto') { Android.onReady(0); return; }
+    await loadModel(chosen);
     Android.onReady(Math.round(performance.now() - T0));
     if (wantStream) startSession();
   } catch (e) {
-    Android.onError('load: ' + (e && e.message ? e.message : e));
+    Android.onError('load: ' + (e && e.message ? e.message : e),-1);
     throw e;
   }
 })();
 // Avoid unhandled rejection noise; finishTranscribe re-awaits `ready`.
 ready.catch(() => {});
 
-window.startStream = function (id = 0) {
+window.startStream = function (id = 0, options = {}) {
+  prefs = options;
   messageId = id;
   resetDictation();
   wantStream = true;
-  if (model) startSession();
+  if (model && chosen!=='auto') startSession();
 };
 
 window.cancelStream = function () {
@@ -244,8 +287,16 @@ function decodePcm16(b64) {
 }
 
 function pushChunk(ch) {
+  if (!wantStream) return;
   if (session) pushToSession(ch);
-  else buffered.push(ch);
+  else {
+    buffered.push(ch);
+    if(chosen==='auto' && !detecting) {
+      let power=0; for(const s of ch) power+=s*s;
+      if(power>ch.length*0.0001) voiced+=ch.length;
+      if(voiced>=24000) identify();
+    }
+  }
 }
 
 window.pushPcm16 = function (b64) {
@@ -273,7 +324,10 @@ function finishFileMode() {
   const err = x.tinyasr_alloc(512); mem()[err] = 0;
   const lang = putBytes(new TextEncoder().encode(LANG + '\0'));
   const f = x.tinyasr_file_new(model, lang[0], 1, err, 512);
-  if (!f) throw new Error(readStr(err) || 'tinyasr_file_new failed');
+  const failure = f ? '' : readStr(err);
+  x.tinyasr_dealloc(lang[0],lang[1]);
+  x.tinyasr_dealloc(err,512);
+  if (!f) throw new Error(failure || 'tinyasr_file_new failed');
   const words = [];
   const drain = () => {
     for (let r; (r = x.tinyasr_file_next(f));) {
@@ -302,6 +356,8 @@ window.finishTranscribe = async function () {
   try {
     await ready;
     if (id !== messageId || !wantStream) return;
+    if (chosen==='auto') await identify();
+    if (id !== messageId || !wantStream) return;
     if (!session && !fileMode) startSession(); // very short recording
     wantStream = false;
     if (session) {
@@ -310,14 +366,14 @@ window.finishTranscribe = async function () {
       if (r) handleEvents(readStr(r));
       if (x.tinyasr_session_free) x.tinyasr_session_free(session);
       session = 0;
-      Android.onResult(liveText(), id);
+      Android.onResult(Dictation.process(liveText(),LANG,prefs,true), id);
     } else {
-      Android.onResult(finishFileMode(), id);
+      Android.onResult(Dictation.process(finishFileMode(),LANG,prefs,true), id);
     }
     // Model stays loaded: Java keeps this page warm for the next
     // dictation and startStream() resets per-dictation state.
   } catch (e) {
-    Android.onError(String(e && e.message ? e.message : e));
+    if (id===messageId) Android.onError(String(e && e.message ? e.message : e),id);
   }
 };
 </script>

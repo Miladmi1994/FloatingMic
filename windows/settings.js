@@ -2,6 +2,82 @@
 (async function () {
   const api = window.floatingMic;
   const $= (id) => document.getElementById(id);
+  let packs=[], downloading=false, selectedLang='fa', insertion='replace';
+  function packUI() {
+    const fa=currentLang==='fa', old=$('packList').value;
+    const names=new Intl.DisplayNames([currentLang],{type:'language'});
+    const label=code=>code==='auto'?(fa?'تشخیص خودکار زبان (آزمایشی)':'Auto-detect language (beta)'):`${names.of(code.split(/[-_]/)[0])} · ${code}`;
+    const search=$('packSearch').value.trim().toLowerCase();
+    $('packSearch').placeholder=fa?'جست‌وجوی زبان یا کد آن':'Search by language or code';
+    $('packStorage').textContent=(fa?'حجم بسته‌های نصب‌شده: ':'Installed packs: ')+(packs.filter(p=>p.installed).reduce((n,p)=>n+p.size,0)/1e6).toFixed(1)+' MB';
+    $('wifiLabel').textContent=fa?'دانلود فقط با Wi-Fi':'Download over Wi-Fi only';
+    $('importPack').textContent=fa?'ورود فایل':'Import file';
+    const installed=new Set(['fa']);
+    $('packList').replaceChildren();
+    for (const pack of packs) {
+      if (pack.installed) for(const lang of pack.langs) installed.add(lang);
+      if(![pack.id,...pack.langs.map(label)].join(' ').toLowerCase().includes(search)) continue;
+      $('packList').add(new Option(`${pack.installed?'✓ ':''}${label(pack.langs[0])} / ${pack.id}`,pack.id));
+    }
+    if (old && [...$('packList').options].some(o=>o.value===old)) $('packList').value=old;
+    $('modelLang').replaceChildren(...Array.from(installed,l=>new Option(label(l),l)));
+    $('modelLang').value=selectedLang;
+    $('managePacks').textContent=fa?'مدیریت و دانلود زبان‌ها':'Manage language packs';
+    const pack=packs.find(p=>p.id===$('packList').value);
+    $('packSearch').disabled=downloading;
+    $('getPack').disabled=!pack;
+    $('importPack').disabled=downloading || !pack;
+    if (!pack) { $('packInfo').textContent=fa?'بسته‌ای پیدا نشد':'No matching pack';$('removePack').hidden=true;return; }
+    $('packInfo').textContent=`${(pack.size/1e6).toFixed(1)} MB · ${pack.langs.map(label).join(' / ')}`;
+    $('packList').disabled=downloading;
+    $('packProgress').hidden=!downloading;
+    $('getPack').textContent=downloading?(fa?'مکث':'Pause'):pack.installed?(fa?'نصب مجدد':'Reinstall'):pack.partial?(fa?'ادامه':'Resume'):(fa?'دانلود':'Download');
+    $('removePack').hidden=!(pack.installed || pack.partial || downloading);
+    $('removePack').textContent=downloading?(fa?'لغو':'Cancel'):(fa?'حذف بسته':'Remove pack');
+  }
+  $('packList').onchange=packUI;
+  $('packSearch').oninput=packUI;
+  $('wifiOnly').onchange=e=>api.updateSettings({wifiOnly:e.target.checked}).then(render);
+  $('voiceEdits').onchange=e=>api.updateSettings({voiceEdits:e.target.value}).then(render);
+  $('editsExample').onclick=()=>{
+    $('voiceEdits').value=currentLang==='fa'?'pause=مکث دیکته\nresume=ادامه دیکته\nnext=پیام بعدی\nword=حذف کلمه آخر\nclear=پاک کن دیکته\nundo=برگردان ویرایش':'pause=pause dictation\nresume=resume dictation\nnext=next message\nword=delete last word\nclear=clear dictation\nundo=undo edit';
+    $('voiceEdits').onchange({target:$('voiceEdits')});
+  };
+  $('modelLang').onchange=e=>api.updateSettings({modelLang:e.target.value}).then(render);
+  api.onPackProgress?.(n=>$('packProgress').value=n);
+  async function transfer(remove,local=false) {
+    if (downloading) return remove?api.cancelPack():api.pausePack();
+    const pack=packs.find(p=>p.id===$('packList').value);
+    if (!pack) return;
+    if (remove && selectedLang!=='fa' && pack.langs.includes(selectedLang)) {
+      $('packInfo').textContent=currentLang==='fa'?'اول یک زبان دیگر را انتخاب کن.':'Select another language first.';return;
+    }
+    downloading=true; $('packProgress').value=0; packUI();
+    let error=false;
+    try {
+      const done=await (remove?api.removePack(pack.id):local?api.importPack(pack.id):api.downloadPack(pack.id));
+      if (!remove && done && !pack.installed && pack.langs.length===1) render(await api.updateSettings({modelLang:pack.langs[0]}));
+    } catch {error=true;}
+    finally {
+      downloading=false; packs=await api.listPacks(); packUI();
+      if (error) $('packInfo').textContent=currentLang==='fa'?'عملیات انجام نشد؛ فایل، اتصال، تنظیم Wi-Fi و فضای خالی را بررسی کن.':'Check file, connection, Wi-Fi preference and disk space.';
+      else if(!remove && !pack.installed && packs.find(p=>p.id===pack.id)?.installed && pack.langs.length>1) $('packInfo').textContent=currentLang==='fa'?'نصب شد. زبان گفتار را از فهرست بالا انتخاب کن.':'Installed. Choose the dictation language above.';
+    }
+  }
+  $('getPack').onclick=()=>transfer(false);
+  $('importPack').onclick=()=>transfer(false,true);
+  $('removePack').onclick=()=>transfer(true);
+  function preview() {
+    const el=$('sample'), value=el.value;
+    const start=insertion==='append'?value.length:el.selectionStart;
+    const end=insertion==='append'||(insertion==='replace' && el.selectionEnd===start)?value.length:el.selectionEnd;
+    const before=value.slice(0,start), after=value.slice(end);
+    const word=currentLang==='fa'?'دوست من':'friend';
+    const space=insertion==='append'||el.selectionStart===el.selectionEnd;
+    const left=/[\p{L}\p{N}]$/u.test(before), right=/^[\p{L}\p{N}]/u.test(after);
+    $('sampleOutput').textContent=before+(space&&left&&!right?' ':'')+word+(space&&right&&!left?' ':'')+after;
+  }
+  for(const event of ['input','keyup','click','select']) $('sample').addEventListener(event,preview);
 
   function setSeg(id, val) {
     const el =$(id);
@@ -58,6 +134,13 @@
     $('lblInsertMode').textContent = fa ? 'حالت درج متن' : 'Insertion mode';
     $('optReplace').textContent = fa ? 'جایگزینی تا پایان' : 'Replace to end';
     $('optInsert').textContent = fa ? 'درج بین متن' : 'Insert in place';
+    $('optAppend').textContent = fa ? 'افزودن به آخر' : 'Append';
+    $('sampleHint').textContent=fa?'کرسر را جابه‌جا کن؛ نمونهٔ درج «دوست من»:':'Move the cursor to preview “friend”:';
+    if ($('sample').lang!==lang) {
+      $('sample').lang=lang;
+      $('sample').value=fa?'سلام خوبی؟':'Hello how are you?';
+      $('sample').setSelectionRange(fa?5:6,fa?5:6);
+    }
     $('lblEnTerms').textContent = fa ? 'اصلاح اصطلاحات انگلیسی' : 'English technical terms';
     $('subEnTerms').textContent = fa
       ? 'اصطلاحات تخصصی حوزه‌های مختلف (مثل کامیت ← commit، فیگما ← Figma، سئو ← SEO) انگلیسی نوشته می‌شوند'
@@ -86,7 +169,7 @@
   }
 
   let enabled = true, dirty = false, shortcuts = [], listening = null;
-  const speechOptions = ['continuous','autoStop','elongated','copyClipboard'];
+  const speechOptions = ['continuous','autoStop','elongated','copyClipboard','spokenNumbers'];
   function showKeys() {
     const fa = currentLang === 'fa';
     const names = shortcuts.map(k => k.replace(/(Key|Digit)(?=[A-Z0-9]$)/,'').replaceAll('+',' + '));
@@ -139,6 +222,12 @@
     $('opacity').value = s.opacity ?? 95;
     $('resetPosition').hidden = !s.fieldOffset && !s.fallbackPosition;
     for (const key of speechOptions) $(key).checked = s[key]!==false;
+    $('wifiOnly').checked=!!s.wifiOnly;
+    $('numbersLabel').textContent=fa?'تبدیل عددهای گفتاری به رقم':'Format spoken numbers';
+    $('editsTitle').textContent=fa?'فرمان‌های ویرایش صوتی':'Voice editing commands';
+    $('editsHint').textContent=fa?'هر خط: نام فرمان=عبارت دلخواه. مکث فقط درج متن را متوقف می‌کند و میکروفون روشن می‌ماند. پیام بعدی خط جدید می‌سازد و چیزی ارسال نمی‌کند. برای غیرفعال کردن، متن را پاک کن.':'One action=phrase per line. Pause keeps the microphone on. Next inserts a line break without sending. Clear to disable.';
+    $('editsExample').textContent=fa?'استفاده از فرمان‌های پیشنهادی':'Use suggested commands';
+    if(document.activeElement!==$('voiceEdits')) $('voiceEdits').value=s.voiceEdits||'';
     $('commandRow').hidden = !s.autoStop;
     if(document.activeElement!==$('stopCommand')) $('stopCommand').value = s.stopCommand || 'تمام';
     shortcuts=s.shortcuts || ['F9','Ctrl+Shift+Space'];
@@ -148,7 +237,8 @@
     showKeys();
     if (!pendingUpdate && !$('btnCheckUpdate').disabled) $('lblUpdateStatus').textContent = fa ? 'بررسی نسخهٔ جدید در گیت‌هاب' : 'Check GitHub for a new version';
     setSeg('segUiLang', s.uiLang);
-    setSeg('segModelLang', s.modelLang);
+    selectedLang=s.modelLang; packUI();
+    insertion=s.insertMode; preview();
     setSeg('segTheme', s.theme);
     setSeg('segInsertMode', s.insertMode);
     $('chkOnlyText').checked = !!s.onlyInTextField;
@@ -166,7 +256,7 @@
   }
 
   wireSeg('segUiLang', 'uiLang');
-  wireSeg('segModelLang', 'modelLang');
+  if (api.listPacks) api.listPacks().then(list=>{packs=list;packUI();});
   wireSeg('segTheme', 'theme');
   $('resetPosition').onclick = () => api.updateSettings({fieldOffset:null,fallbackPosition:null}).then(render);
   wireSeg('segInsertMode', 'insertMode');

@@ -71,7 +71,7 @@ self.onmessage = (ev) => {
         // renderer's pool refills even while it renders the partial.
         self.postMessage({ type: 'recycle', buffer: msg.pcm }, [msg.pcm]);
       }
-      if (events.length) self.postMessage({ type: 'events', events });
+      if (events.length) self.postMessage({ type: 'events', generation:msg.generation, events });
     } else if (msg.type === 'finish') {
       if (!session) throw new Error('no live session');
       const events = session.finish();

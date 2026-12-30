@@ -133,6 +133,28 @@ test('coalescer: failed send marks broken, flush reports false', async () => {
   assert.equal(await c.flush('a'), false);
 });
 
+test('temporary loss of editor focus can recover on final flush',async()=>{
+  let focused=false;
+  const c=createCoalescer({minIntervalMs:0,send:async()=>focused || 'retry'});
+  assert.equal(await c.flush('abc'),false);
+  assert.equal(c.broken,false);
+  focused=true;
+  assert.equal(await c.flush('abc'),true);
+});
+
+test('flush waits for an in-flight change even if final equals the earlier text',async()=>{
+  let release;
+  const sent=[];
+  const c=createCoalescer({minIntervalMs:0,send:async t=>{
+    if(t==='ab') await new Promise(r=>{release=r;});
+    sent.push(t);return true;
+  }});
+  await c.flush('a');c.push('ab');
+  const done=c.flush('a'); release();
+  assert.equal(await done,true);
+  assert.deepEqual(sent,['a','ab','a']);
+});
+
 test('coalescer: reset clears broken/sent for the next recording', async () => {
   let ok = false;
   const sent = [];

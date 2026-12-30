@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod button;
+mod packs;
 mod typing;
 use std::time::{Duration, Instant};
 use tao::event::{ElementState, MouseButton as Mouse};
@@ -53,7 +54,7 @@ fn home() -> PathBuf {
 }
 fn defaults() -> Value {
     json!({"uiLang":"fa","modelLang":"fa","theme":"edge","edge":"right","enabled":true,"micSize":34,"opacity":95,"onlyInTextField":true,"englishTerms":true,"englishTermsCustom":"","insertMode":"replace","appVersion":env!("CARGO_PKG_VERSION"),
-        "shortcuts":["F9","Ctrl+Shift+Space"],"continuous":true,"autoStop":true,"stopCommand":"تمام","elongated":true,"copyClipboard":true,"vertical":50})
+        "shortcuts":["F9","Ctrl+Shift+Space"],"continuous":true,"autoStop":true,"stopCommand":"تمام","elongated":true,"copyClipboard":true,"vertical":50,"spokenNumbers":true,"voiceEdits":"","wifiOnly":false})
 }
 fn shortcut(text: &str) -> Option<HotKey> {
     let k = text.parse::<HotKey>().ok()?;
@@ -135,7 +136,6 @@ fn patch(s: &mut Value, d: &Value) {
     }
     for (k, a, b) in [
         ("uiLang", "fa", "en"),
-        ("modelLang", "fa", "en"),
         ("theme", "edge", "island"),
         ("edge", "right", "left"),
         ("insertMode", "replace", "insert"),
@@ -143,6 +143,15 @@ fn patch(s: &mut Value, d: &Value) {
         if d[k] == a || d[k] == b {
             s[k] = d[k].clone()
         }
+    }
+    if let Some(lang) = d["modelLang"]
+        .as_str()
+        .filter(|lang| packs::available(lang))
+    {
+        s["modelLang"] = json!(lang);
+    }
+    if d["insertMode"] == "append" {
+        s["insertMode"] = json!("append");
     }
     for k in [
         "onlyInTextField",
@@ -152,6 +161,8 @@ fn patch(s: &mut Value, d: &Value) {
         "autoStop",
         "elongated",
         "copyClipboard",
+        "spokenNumbers",
+        "wifiOnly",
     ] {
         if d[k].is_boolean() {
             s[k] = d[k].clone()
@@ -159,6 +170,9 @@ fn patch(s: &mut Value, d: &Value) {
     }
     if d["englishTermsCustom"].is_string() {
         s["englishTermsCustom"] = d["englishTermsCustom"].clone()
+    }
+    if d["voiceEdits"].as_str().is_some_and(|v| v.len() <= 8192) {
+        s["voiceEdits"] = d["voiceEdits"].clone();
     }
     if shortcuts(&d["shortcuts"]).is_some() {
         s["shortcuts"] = d["shortcuts"].clone();
@@ -188,6 +202,21 @@ fn view(window: &Window, settings: bool, proxy: Proxy) -> wry::Result<WebView> {
     let url = format!("https://floatingmic.local/{page}");
     let allowed = url.clone();
     let view = WebViewBuilder::new()
+        .with_https_scheme(true)
+        .with_asynchronous_custom_protocol("fmpack".into(), move |_, req, reply| {
+            std::thread::spawn(move || {
+                let bytes = packs::load(req.uri().path().trim_start_matches('/'));
+                reply.respond(
+                    wry::http::Response::builder()
+                        .status(if bytes.is_some() { 200 } else { 404 })
+                        .header("Access-Control-Allow-Origin", "https://floatingmic.local")
+                        .header("Content-Type", "application/octet-stream")
+                        .header("Cache-Control", "no-store")
+                        .body(bytes.unwrap_or_default())
+                        .unwrap(),
+                );
+            });
+        })
         .with_transparent(!settings)
         .with_focused(false)
         .with_browser_accelerator_keys(false)
@@ -685,6 +714,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut result = Value::Null;
                 match cmd {
                     "getSettings" => result = s.clone(),
+                    "listPacks" => result = packs::list(),
+                    "modelId" if !is_settings => {
+                        result = json!(packs::id_for(d.as_str().unwrap_or_default()))
+                    }
+                    "importPack" | "downloadPack" | "removePack" | "pausePack" | "cancelPack"
+                        if is_settings =>
+                    {
+                        if cmd == "removePack"
+                            && packs::id_for(s["modelLang"].as_str().unwrap_or("fa"))
+                                .is_some_and(|id| d == id)
+                            && s["modelLang"] != "fa"
+                        {
+                            if let Some(v) = &settings {
+                                emit(v, json!({"id":req["id"],"error":"Active model"}));
+                            }
+                            return;
+                        }
+                        packs::handle(
+                            cmd,
+                            d,
+                            req["id"].clone(),
+                            proxy.clone(),
+                            s["wifiOnly"] == true,
+                        );
+                        return;
+                    }
                     "captureShortcut" if is_settings => listening = d == true,
                     "updateSettings" if is_settings => {
                         if !d["shortcuts"].is_null() {
@@ -716,7 +771,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         active = d == "recording" || d == "transcribing";
                         if d == "recording" {
                             let _ = jobs.send(Job::Start(
-                                s["insertMode"] == "replace",
+                                s["insertMode"].as_str().unwrap_or("replace").to_owned(),
                                 s["onlyInTextField"] == true,
                                 s["continuous"] == true,
                                 s["copyClipboard"] == true,
@@ -739,8 +794,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         return;
                     }
                     "toggleLanguage" => {
-                        let l = if s["modelLang"] == "fa" { "en" } else { "fa" };
-                        s["uiLang"] = json!(l);
+                        let l = if s["modelLang"] == "fa" && packs::available("en") {
+                            "en"
+                        } else {
+                            "fa"
+                        };
                         s["modelLang"] = json!(l);
                         changed = true
                     }
@@ -753,10 +811,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         changed = true
                     }
                     "toggleInsertMode" => {
-                        s["insertMode"] = json!(if s["insertMode"] == "insert" {
-                            "replace"
-                        } else {
-                            "insert"
+                        s["insertMode"] = json!(match s["insertMode"].as_str() {
+                            Some("replace") => "insert",
+                            Some("insert") => "append",
+                            _ => "replace",
                         });
                         changed = true
                     }

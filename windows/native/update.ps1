@@ -47,7 +47,7 @@ $backup=Join-Path $stage 'previous'
 try {
     if ('sha256:'+(Get-FileHash -LiteralPath $zip).Hash -ne $env:FM_HASH) { throw 'Checksum mismatch' }
     Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
-    foreach ($name in 'FloatingMic.exe','WebView2Loader.dll','web/renderer.html','web/settings.html','web/model/fa.tzf','web/model/en.tzf') {
+    foreach ($name in 'FloatingMic.exe','WebView2Loader.dll','web/renderer.html','web/settings.html','web/model/fa.tzf','web/model/tinyasr.wasm') {
         if (!(Test-Path -LiteralPath (Join-Path $new $name))) { throw 'Incomplete update' }
     }
     $proc=Get-Process -Id $env:FM_PID -ErrorAction SilentlyContinue

@@ -82,7 +82,8 @@
   // while a send is running or cooling down collapse into a single
   // follow-up send of the newest text (the old code waited a flat
   // 300 ms between sends even when the paste itself was fast).
-  // send(target) -> Promise<boolean ok>. Clock/timers injectable.
+  // send(target) -> Promise<boolean ok | 'retry'>. A temporary focus loss
+  // leaves the latest target pending for the next partial or final flush.
   function createCoalescer(opts) {
     var send = opts.send;
     var minIntervalMs = opts.minIntervalMs != null ? opts.minIntervalMs : 90;
@@ -125,6 +126,10 @@
             lastSentAt = now();
             var ok = await send(t);
             if (gen !== generation) break;
+            if (ok === 'retry') {
+              if (target !== t) continue;
+              break;
+            }
             if (!ok) { broken = true; break; }
             sentText = t;
           }
@@ -149,7 +154,7 @@
         if (text != null) target = text;
         lastSentAt = -Infinity;
         if (wake) wake(); // cut the interval wait short
-        if (broken || target === sentText) return Promise.resolve(!broken);
+        if (broken || (!inFlight && target === sentText)) return Promise.resolve(!broken);
         var p = new Promise(function (r) { waiters.push(r); });
         drain();
         return p;

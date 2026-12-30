@@ -98,15 +98,15 @@ final class ThemePrefs {
         prefs(c).edit().putString(KEY_UI_LANG, normalizeLang(lang)).apply();
     }
 
-    /** Dictation language: which TinyASR model transcribes, "fa" or "en". */
+    /** Only pass language codes from installed packs to the engine. */
     static String modelLang(Context c) {
-        String lang = normalizeLang(prefs(c).getString(KEY_MODEL_LANG, LANG_FA));
-        // Persian-only build: never try to load a model that is not shipped.
-        return LANG_EN.equals(lang) && !hasEnglishModel(c) ? LANG_FA : lang;
+        String lang = prefs(c).getString(KEY_MODEL_LANG, LANG_FA);
+        return LanguagePacks.find(c, lang) != null ? lang : LANG_FA;
     }
 
     static void setModelLang(Context c, String lang) {
-        prefs(c).edit().putString(KEY_MODEL_LANG, normalizeLang(lang)).apply();
+        if (LANG_FA.equals(lang) || LanguagePacks.find(c, lang) != null)
+            prefs(c).edit().putString(KEY_MODEL_LANG, lang).apply();
     }
 
     /**
@@ -116,15 +116,12 @@ final class ThemePrefs {
      */
     static int insertMode(Context c) {
         int m = prefs(c).getInt(KEY_INSERT_MODE, InsertLogic.MODE_REPLACE_TO_END);
-        return m == InsertLogic.MODE_INSERT
-                ? InsertLogic.MODE_INSERT : InsertLogic.MODE_REPLACE_TO_END;
+        return m >= 0 && m <= InsertLogic.MODE_APPEND ? m : InsertLogic.MODE_REPLACE_TO_END;
     }
 
     static void setInsertMode(Context c, int mode) {
         prefs(c).edit().putInt(KEY_INSERT_MODE,
-                mode == InsertLogic.MODE_INSERT
-                        ? InsertLogic.MODE_INSERT
-                        : InsertLogic.MODE_REPLACE_TO_END).apply();
+                mode >= 0 && mode <= InsertLogic.MODE_APPEND ? mode : InsertLogic.MODE_REPLACE_TO_END).apply();
     }
 
 
@@ -173,6 +170,13 @@ final class ThemePrefs {
     }
 
     static boolean continuous(Context c) { return prefs(c).getBoolean("continuous", true); }
+
+    static boolean wifiOnly(Context c) { return prefs(c).getBoolean("wifiOnly",false); }
+    static void setWifiOnly(Context c,boolean on) { prefs(c).edit().putBoolean("wifiOnly",on).apply(); }
+    static boolean spokenNumbers(Context c) { return prefs(c).getBoolean("spokenNumbers",true); }
+    static void setSpokenNumbers(Context c,boolean on) { prefs(c).edit().putBoolean("spokenNumbers",on).apply(); }
+    static String voiceEdits(Context c) { return prefs(c).getString("voiceEdits",""); }
+    static void setVoiceEdits(Context c,String value) { prefs(c).edit().putString("voiceEdits",value).apply(); }
 
     static void setContinuous(Context c, boolean on) {
         prefs(c).edit().putBoolean("continuous", on).apply();
@@ -242,26 +246,4 @@ final class ThemePrefs {
         prefs(c).edit().putBoolean(KEY_ONLY_IN_TEXT_FIELD, on).apply();
     }
 
-    private static Boolean hasEnglishModelCache;
-
-    /** True in the Persian+English build, false in the Persian-only build. */
-    static boolean hasEnglishModel(Context c) {
-        if (hasEnglishModelCache != null) return hasEnglishModelCache;
-        boolean found = false;
-        try {
-            String[] assets = c.getAssets().list("");
-            if (assets != null) {
-                for (String a : assets) {
-                    if ("en.tzf.gz".equals(a) || "en.tzf".equals(a)) found = true;
-                }
-            }
-        } catch (Exception ignored) {}
-        hasEnglishModelCache = found;
-        return found;
-    }
-
-    /** Asset the engine fetches for a dictation language. */
-    static String modelAsset(String lang) {
-        return LANG_EN.equals(normalizeLang(lang)) ? "en.tzf" : "fa.tzf";
-    }
 }

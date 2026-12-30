@@ -38,7 +38,6 @@ import android.widget.Toast;
 
 import java.io.InputStream;
 import java.util.ArrayDeque;
-import java.util.zip.GZIPInputStream;
 
 /**
  * Foreground (microphone) service hosting the floating control.
@@ -49,8 +48,8 @@ import java.util.zip.GZIPInputStream;
  * recording started) and finalized on stop. Emoji + punctuation voice
  * commands apply live; sentence tone (؟/!) is added on the final text
  * only. A cursor moved back replaces cursor -> end by default
- * (insert-in-place is a persisted setting); the tail stays visible
- * until the first stable (committed) partial.
+ * unless insert or append is selected. This applies from the first
+ * visible partial; cancelling restores the original text and selection.
  *
  * Latency design (see LiveTyping): 512-sample (32 ms) AudioRecord reads
  * stream to the engine immediately as PCM16 (encoded on the recorder
@@ -159,7 +158,7 @@ public class OverlayService extends Service {
     private volatile float level = 0f;
     private volatile long totalSamples = 0;
     private long messageStartSamples;
-    private int messageId;
+    private volatile int messageId;
     private boolean continued;
     private long recordStartMs = 0;
     private boolean firstPartialLogged = false;
@@ -755,32 +754,26 @@ public class OverlayService extends Service {
     /** Engine failed/timed out but live partials exist: keep the best text. */
     private boolean finalizeWithLastPartial() {
         if (!liveBegan || lastPartial.isEmpty()) return false;
-        boolean ok = InsertAccessibilityService.finishLive(
-                PunctuationCommands.process(lastPartial, true));
+        boolean ok = InsertAccessibilityService.finishLive(lastPartial);
         liveBegan = false;
         return ok;
     }
 
-    /** Remove a trailing auto-stop command (when enabled) from final text. */
-    private String stripStopCommand(String text) {
-        if (!ThemePrefs.autoStopEnabled(this)) return text;
-        return SpeechText.checkAutoStop(text, ThemePrefs.autoStopCommand(this)).text;
-    }
-
-    private String maybeNormalize(String text) {
-        text = Strings.digits(text, ThemePrefs.LANG_FA.equals(modelLang));
-        if (ThemePrefs.elongatedFix(this)) {
-            text = SpeechText.normalizeElongated(text);
+    private String startScript() {
+        java.util.Map<String,Object> options = new java.util.HashMap<>();
+        options.put("autoStop",ThemePrefs.autoStopEnabled(this));
+        options.put("stopCommand",ThemePrefs.autoStopCommand(this));
+        options.put("voiceEdits",ThemePrefs.voiceEdits(this));
+        options.put("spokenNumbers",ThemePrefs.spokenNumbers(this));
+        options.put("elongated",ThemePrefs.elongatedFix(this));
+        options.put("englishTerms",ThemePrefs.englishTerms(this));
+        options.put("englishTermsCustom",ThemePrefs.englishTermsCustom(this));
+        if ("auto".equals(engineLang)) {
+            java.util.List<String> codes = new java.util.ArrayList<>();
+            for (LanguagePacks pack : LanguagePacks.all(this)) if (pack.installed()) codes.addAll(pack.languages);
+            options.put("languages",codes);
         }
-        return text;
-    }
-
-    // Check the spoken stop phrase before a glossary entry can rewrite it.
-    private String applyTerms(String text) {
-        if (ThemePrefs.LANG_FA.equals(modelLang) && ThemePrefs.englishTerms(this)) {
-            text = EnglishTerms.apply(text, ThemePrefs.englishTermsCustom(this));
-        }
-        return text;
+        return "window.startStream(" + messageId + "," + new org.json.JSONObject(options) + ")";
     }
 
     /**
@@ -801,14 +794,13 @@ public class OverlayService extends Service {
         }
     };
 
-    private String checkAutoStopPartial(String clean) {
-        if (ui != Ui.RECORDING) return stripStopCommand(clean);
+    private void checkAutoStopPartial(String clean) {
+        if (ui != Ui.RECORDING) return;
         main.removeCallbacks(autoStopRunnable);
         String command = ThemePrefs.autoStopEnabled(this) ? ThemePrefs.autoStopCommand(this) : "";
         long now = SystemClock.elapsedRealtime();
         SpeechText.StopResult result = stopGate.offer(clean, command, now);
         if (result.triggered) main.postDelayed(autoStopRunnable, stopGate.remaining(command, now, lastVoiceMs));
-        return result.text;
     }
 
     private void startRecording() {
@@ -902,15 +894,18 @@ public class OverlayService extends Service {
             // 512 samples = 32 ms per read; each read streams at once.
             short[] buf = new short[LiveTyping.CHUNK_SAMPLES];
             while (recording) {
+                final int chunkMessage = messageId;
                 int n = rec.read(buf, 0, buf.length);
                 if (n <= 0) continue;
                 float rms = LiveTyping.rms(buf, n);
+                String encoded = LiveTyping.encodePcm16Base64(buf, n);
+                synchronized (pendingChunks) {
+                if (chunkMessage != messageId || rec != recorder) continue;
                 if (rms > 0.025f) lastVoiceMs = SystemClock.elapsedRealtime();
                 // Only a volatile write here; the 20 fps UI tick reads it.
                 level = Math.min(1f, rms * 4.5f);
                 totalSamples += n;
                 // PCM16 + base64 on this thread, never the UI thread.
-                String encoded = LiveTyping.encodePcm16Base64(buf, n);
                 long chunkMs = Math.max(1, n * 1000L / SAMPLE_RATE);
                 if (voiceGate.feed(rms, chunkMs)) {
                     // Onset (or max hold): flush held leading audio in
@@ -925,7 +920,8 @@ public class OverlayService extends Service {
                 }
                 if (voiceGate.pollEndpoint()) {
                     // Speech -> silence: typing catches up at the pause.
-                    main.post(this::flushPendingPartial);
+                    main.post(() -> { if (chunkMessage == messageId) flushPendingPartial(); });
+                }
                 }
             }
         }, "floating-mic-recorder");
@@ -943,10 +939,17 @@ public class OverlayService extends Service {
         stopGate.reset();
         lastPartial = "";
         snapshotStart = snapshotFinish = null;
-        messageStartSamples = totalSamples;
+        synchronized (pendingChunks) {
+            heldChunks.clear();
+            pendingChunks.clear();
+            streamQueue.clear();
+            voiceGate = new LiveTyping.VoiceGate();
+            lastVoiceMs = 0;
+            messageStartSamples = totalSamples;
+            beginStream();
+        }
         recordStartMs = SystemClock.elapsedRealtime();
         if (view != null) view.resetTimer();
-        beginStream();
     }
 
     private void stopRecordingThread() {
@@ -1082,7 +1085,7 @@ public class OverlayService extends Service {
         streamActive = true;
         finishPending = false;
         if (webView != null && enginePageReady) {
-            webView.evaluateJavascript("window.startStream(" + messageId + ")", null);
+            webView.evaluateJavascript(startScript(), null);
             flushStreamQueue();
         }
         // Page not loaded yet: onPageFinished starts the stream and
@@ -1131,6 +1134,7 @@ public class OverlayService extends Service {
         streamQueue.clear();
         engineError = null;
         engineLang = modelLang;
+        final LanguagePacks pack = LanguagePacks.find(this, engineLang);
         engineCreateMs = SystemClock.elapsedRealtime();
         final int generation = ++engineGeneration;
 
@@ -1151,12 +1155,11 @@ public class OverlayService extends Service {
                     if (name.isEmpty()) name = "engine.html";
                     if (!name.matches("[A-Za-z0-9._-]+")) return new WebResourceResponse("text/plain", "utf-8", null);
                     try {
-                        // The English model ships gzip-compressed in the APK
-                        // (en.tzf.gz, ~32 MB) and is unpacked on the fly;
-                        // the Persian model is stored raw, as before.
-                        InputStream in = "en.tzf".equals(name)
-                                ? new GZIPInputStream(getAssets().open("en.tzf.gz"))
-                                : getAssets().open(name);
+                        LanguagePacks selected = pack;
+                        if ("selected.tzf".equals(name) && pack != null && pack.id.equals("tinylid"))
+                            selected = LanguagePacks.find(OverlayService.this,uri.getQueryParameter("lang"));
+                        InputStream in = "selected.tzf".equals(name) && selected != null
+                                ? selected.open() : getAssets().open(name);
                         String mime = "application/octet-stream";
                         String encoding = null;
                         if (name.endsWith(".html")) { mime = "text/html"; encoding = "utf-8"; }
@@ -1179,7 +1182,7 @@ public class OverlayService extends Service {
                     // Recording already started: begin the session (JS
                     // replays buffered audio once the model is ready),
                     // flush queued chunks in order.
-                    v.evaluateJavascript("window.startStream(" + messageId + ")", null);
+                    v.evaluateJavascript(startScript(), null);
                     flushStreamQueue();
                     if (finishPending) {
                         finishPending = false;
@@ -1202,8 +1205,7 @@ public class OverlayService extends Service {
         p.y = 0;
         webView.setAlpha(0.01f);
         wm.addView(webView, p);
-        webView.loadUrl("https://" + ENGINE_HOST + "/engine.html?lang=" + modelLang
-                + "&model=" + ThemePrefs.modelAsset(modelLang));
+        webView.loadUrl("https://" + ENGINE_HOST + "/engine.html?lang=" + Uri.encode(engineLang));
     }
 
     private final Runnable engineReleaseRunnable = () -> {
@@ -1280,10 +1282,9 @@ public class OverlayService extends Service {
             // Provisional text in place; emoji + punctuation commands
             // apply live too («سه تا قلب» -> ❤️❤️❤️, «علامت سوال» -> ؟
             // as soon as heard). Tone waits for the final text.
-            // committedLen > 0 = stable text: only then may
-            // replace-to-end mode drop the tail behind the cursor.
-            InsertAccessibilityService.updateLive(
-                    PunctuationCommands.process(clean, false), committedLen > 0);
+            // Apply the selected mode on the first visible hypothesis. Cancel
+            // and empty final results still restore the original selection.
+            InsertAccessibilityService.updateLive(clean, !clean.isEmpty());
         }
     }
 
@@ -1313,24 +1314,20 @@ public class OverlayService extends Service {
         }
 
         @JavascriptInterface
-        public void onPartial(String committed, String partial, int id) {
+        public void onPartial(String raw, String clean, int committedLen, int id) {
             main.post(() -> {
                 if (stale() || id != messageId) return;
                 if (ui != Ui.RECORDING && ui != Ui.TRANSCRIBING) return;
-                String c = InsertLogic.cleanPartial(committed);
-                String tail = InsertLogic.cleanPartial(partial);
-                String clean = c.isEmpty() ? tail
-                        : (tail.isEmpty() ? c : c + " " + tail);
-                clean = applyTerms(checkAutoStopPartial(maybeNormalize(clean)));
+                checkAutoStopPartial(raw);
                 long now = SystemClock.elapsedRealtime();
                 // Coalesce field writes (<=1 per PARTIAL_MIN_INTERVAL_MS,
                 // trailing edge kept); a grown committed/stable prefix
                 // flushes immediately.
-                int action = partialCoalescer.offer(clean, c.length(), now);
+                int action = partialCoalescer.offer(clean, committedLen, now);
                 if (action == LiveTyping.PartialCoalescer.FLUSH_NOW) {
                     main.removeCallbacks(flushPartialRunnable);
                     String text = partialCoalescer.takePending();
-                    writePartial(text != null ? text : clean, c.length());
+                    writePartial(text != null ? text : clean, committedLen);
                 } else if (action == LiveTyping.PartialCoalescer.SCHEDULE) {
                     main.removeCallbacks(flushPartialRunnable);
                     main.postDelayed(flushPartialRunnable,
@@ -1351,9 +1348,7 @@ public class OverlayService extends Service {
                 main.removeCallbacks(engineTimeout);
                 main.removeCallbacks(flushPartialRunnable);
                 partialCoalescer.reset();
-                String t = applyTerms(PunctuationCommands.process(
-                        stripStopCommand(maybeNormalize(
-                                InsertLogic.cleanPartial(text))), true));
+                String t = text;
                 if (t.isEmpty()) {
                     if (liveBegan) InsertAccessibilityService.finishLive("");
                     liveBegan = false;
@@ -1361,16 +1356,15 @@ public class OverlayService extends Service {
                     collapse();
                     return;
                 }
-                boolean hadProvisional = InsertAccessibilityService.hasLiveProvisional();
+                boolean startedLive = liveBegan;
                 boolean inserted = false;
                 if (liveBegan) {
                     // Correct the provisional region in place with the final.
                     inserted = InsertAccessibilityService.finishLive(t);
                 }
                 liveBegan = false;
-                if (!inserted && !hadProvisional && !continued) {
-                    // No live field (or nothing written): insert at the
-                    // cursor / replace the selection captured at start/finish.
+                if (!startedLive && !continued && snapshotStart != null
+                        && snapshotStart.sameField(snapshotFinish) && snapshotStart.text.equals(snapshotFinish.text)) {
                     inserted = InsertAccessibilityService.tryInsert(
                             t, snapshotStart, snapshotFinish, insertMode);
                 }
@@ -1391,9 +1385,9 @@ public class OverlayService extends Service {
         }
 
         @JavascriptInterface
-        public void onError(String message) {
+        public void onError(String message, int id) {
             main.post(() -> {
-                if (stale()) return;
+                if (stale() || (id != -1 && id != messageId)) return;
                 if (ui == Ui.TRANSCRIBING) {
                     destroyEngine();
                     if (finalizeWithLastPartial()) {

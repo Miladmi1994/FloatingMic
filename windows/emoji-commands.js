@@ -38,7 +38,10 @@
   // «سه تا کتاب خریدم» stays text while «سه تا ایموجی کتاب» -> 📚📚📚.
   // Multi-word names win because matching tries the longest name first.
   var EMOJI = {
-    'خنده': '😂', 'خنده دار': '😂', 'اشک شوق': '😂',
+    'خنده': '😂', 'خنده دار': '😂', 'اشک شوق': '😂', 'قهقهه':'🤣', 'چشمکی':'😉', 'چشم قلبی':'😍',
+    'شست بالا':'👍','شست':'👍','دیس لایک':'👎','تولد':'🎂','جشن':'🎉','تبریک':'🎉','موشک':'🚀',
+    'مغز':['🧠',true],'سکوت':'🤫','پولدار':'🤑','مریض':'🤒','حیرت':'😲','خواب الود':'😴',
+    'رنگین‌کمان':['🌈',true], 'رنگینکمان':['🌈',true], '\u0631\u0646\u06af\u06cc\u0646\u06a9\u0645\u0627\u0646':['🌈',true],
     'لبخند': '😊', 'نیشخند': '😁', 'خوشحال': '😄', 'شادی': '😄',
     'چشمک': '😉', 'عاشق': '😍', 'بوس': '😘', 'بوسه': '😘',
     'بغل': '🤗', 'فکر': '🤔', 'تعجب': '😮', 'شگفت زده': '😲',
@@ -84,7 +87,7 @@
   // Counts that are also ordinary words: require «تا»/«دونه»/«عدد»/«ایموجی».
   var NEEDS_MARKER = { 'یک': true, 'یه': true, 'نه': true, '1': true, '۹': true };
   var MARKERS = { 'تا': true, 'دونه': true, 'عدد': true };
-  var EMOJI_WORD = { 'ایموجی': true, 'اموجی': true, 'ایموجی‌ها': true };
+  var EMOJI_WORD = { 'ایموجی': true, 'اموجی': true, 'ایموجیها': true, 'ایموجیهای':true,'ایموجیی':true,'شکلک':true };
 
   // Normalise one word for matching only (output text keeps its original
   // spelling everywhere outside a replaced command span).
@@ -222,6 +225,7 @@
   // Same convention as EMOJI: [emoji, true] = plain noun/verb that needs
   // the word "emoji" ("three books" / "three likes" stay ordinary speech).
   var EMOJI_EN = {
+    'rocket':'🚀','party':'🎉','celebration':'🎉','birthday':'🎂','brain':['🧠',true], 'rofl':'🤣','love':'😍','shush':'🤫','clapping':'👏','ok':['👌',true],
     'laughing': '😂', 'laughing face': '😂', 'laugh': '😂', 'joy': '😂',
     'tears of joy': '😂', 'smile': '😊', 'smiling': '😊', 'smiling face': '😊',
     'grin': '😁', 'grinning': '😁', 'happy': '😄', 'wink': '😉', 'winking': '😉',
@@ -402,6 +406,9 @@
 
   function applyEmojiCommands(text) {
     if (!text) return text;
+    text=String(text).replace(/(ایموجی|اموجی)[ ‌]+های?(?=\s)/g,'$1');
+    if (/^(?:یه لایک|یک شست بالا|ستاره|قلب|خنده|heart|star|laugh)$/iu.test(text.trim())) return EMOJI[norm(text.trim())] || EMOJI_EN[norm(text.trim())] || '👍';
+    if (/^(?:سهتا|دوتا|چهارتا|پنجتا)\s/u.test(text)) text=text.replace(/^(.+?)تا\s/u,'$1 تا ');
     var tokens = tokenise(String(text));
     var words = wordList(tokens);
     if (!words.length) return text;
@@ -412,6 +419,7 @@
     var i = 0;
     while (i < words.length) {
       var cmd = parseCommand(words, i) || parseCommandEn(words, i);
+      if(cmd && typeof cmd.text!=='string') cmd=null;
       if (cmd) {
         spans.push({
           startTok: words[i].tok,

@@ -26,7 +26,7 @@
 // and restored after the final one.
 //
 // Audio path: AudioWorklet 128-sample quanta (audio-worklet.js) -> ~32 ms
-// transferable blocks (buffer pool) -> stateful resampler -> ring buffer
+// transferable blocks (buffer pool) -> stateful resampler -> message buffer
 // -> 1024-sample (64 ms) transferable frames -> engine Worker session.
 // ScriptProcessor(4096) (256 ms/callback on the UI thread) remains only
 // as a fallback at 1024 samples if the worklet module fails to load.
@@ -39,7 +39,7 @@
 //    paying the ~0.5 s cold load. After the warm window (or a language
 //    switch) the Worker is terminate()d and the model freed wholesale.
 //  - Record: capture starts immediately; audio captured before a cold
-//    model is ready waits in the ring buffer and streams in after.
+//    model is ready waits in the message buffer and streams in after.
 //  - If the Worker/session is unavailable, falls back to whole-recording
 //    transcription on stop (inline engine, disposed right after).
 'use strict';
@@ -50,10 +50,6 @@ const mic = document.getElementById('micBtn');
 const compact = !!api.compact;
 let preferences = {}, speech = {}, candidate = '', since = 0, lastVoice = 0;
 let switchingMessage = false;
-function cleanSpeech(text) {
-  const clean = window.SpeechText.strip(text, speech.autoStop ? speech.stopCommand : '');
-  return speech.elongated ? window.SpeechText.elongated(clean) : clean;
-}
 function checkCommand() {
   if (!speech.autoStop || state !== 'recording') return;
   const raw=liveText();
@@ -81,12 +77,10 @@ let uiLang = 'fa';
 let modelLang = 'fa';
 let recordingLang = 'fa'; // model snapshot for the recording in progress
 let insertMode = 'replace'; // replace-to-document-end (default) | insert
-let englishTermsEnabled = true;
-let englishTermsCustom = '';
 let statusKey = 'ready';  // strings.js key behind the status label
 let customTitle = false;  // bar.title holds a transcript/error, not the hint
 const t = (key) => window.Strings.t(uiLang, key);
-const modelFile = (lang) => (lang === 'en' ? 'en.tzf' : 'fa.tzf');
+const modelFile = (lang) => lang + '.tzf';
 
 // ---- layout mode (main process owns window size/position) ------------------
 // Collapsing first plays a short CSS slide/fade toward the edge (the
@@ -134,13 +128,13 @@ function setState(s, key) {
 function applyLanguage(langs) {
   if (langs) {
     uiLang = window.Strings.normalizeLang(langs.uiLang, uiLang);
-    modelLang = window.Strings.normalizeLang(langs.modelLang, modelLang);
+    modelLang = langs.modelLang || modelLang;
   }
   document.documentElement.lang = uiLang;
   document.documentElement.dir = window.Strings.dir(uiLang);
   document.title = t('appName');
   statusEl.textContent = t(statusKey);
-  langBtn.textContent = window.Strings.chip(modelLang);
+  langBtn.textContent = ['fa','en'].includes(modelLang) ? window.Strings.chip(modelLang) : modelLang;
   langBtn.lang = modelLang;
   langBtn.title = t('langToggle');
   langBtn.setAttribute('aria-label', t('langToggle'));
@@ -159,7 +153,12 @@ function applyLanguage(langs) {
 // Main persists it and snapshots it at recording start, so flipping
 // it mid-recording (menu) applies from the next dictation.
 function applyInsertMode(mode) {
-  insertMode = mode === 'insert' ? 'insert' : 'replace';
+  insertMode = ['append','insert'].includes(mode) ? mode : 'replace';
+  if (mode === 'append') {
+    modeBtn.textContent=modeBtn.title=uiLang==='fa'?'افزودن به آخر':'Append';
+    modeBtn.setAttribute('aria-label',modeBtn.title);
+    return;
+  }
   modeBtn.textContent = t(insertMode === 'insert'
     ? 'modeChipInsert' : 'modeChipReplace');
   modeBtn.title = t('modeToggle') + ' — ' +
@@ -212,9 +211,9 @@ let startedWaiter = null;
 let warmTimer = null;
 let prewarmTimer = null;
 let framePool = [];       // recycled ArrayBuffers (FRAME_SAMPLES * 4 bytes)
-// Audio captured before the session is ready (cold load) or while the
-// Worker is busy decoding waits here; 15 s cap, oldest overwritten.
-const audioRing = window.AudioPipeline.createRingBuffer(16000 * 15);
+// Replay from the same bounded message buffer used for final transcription.
+// A slow model load must not evict the first words of the message.
+let sentSamples = 0;
 
 function onModelLangChanged() {
   if (worker && workerLang !== modelLang &&
@@ -226,6 +225,7 @@ function onModelLangChanged() {
 
 function schedulePrewarm() {
   cancelPrewarm();
+  if (modelLang==='auto') return;
   if (state === 'recording' || state === 'transcribing') return;
   if (worker && workerLang === modelLang) return; // already warm/loading
   prewarmTimer = setTimeout(() => {
@@ -256,7 +256,7 @@ function cancelWarmUnload() {
 // Load (or reuse) the Worker + model for `lang`. Resolves streaming?
 function ensureEngine(lang) {
   if (worker && workerLang === lang && workerReady) return workerReady;
-  if (worker) unloadEngine(); // other language: start clean
+  if (worker) unloadEngine();
   cancelWarmUnload();
   workerLang = lang;
   const w = new Worker('engine-worker.js');
@@ -276,7 +276,7 @@ function ensureEngine(lang) {
         else if (msg.type === 'load-error') reject(new Error(msg.message));
         else if (msg.type === 'started') {
           if (startedWaiter) { const s = startedWaiter; startedWaiter = null; s(!!msg.streaming); }
-        } else if (msg.type === 'events') applyEvents(msg.events);
+        } else if (msg.type === 'events' && msg.generation===liveGeneration) applyEvents(msg.events);
         else if (msg.type === 'recycle') {
           if (msg.buffer && msg.buffer.byteLength === FRAME_SAMPLES * 4 &&
               framePool.length < 16) framePool.push(msg.buffer);
@@ -309,17 +309,19 @@ function ensureEngine(lang) {
 // Begin a live session for a recording. Warm path: one 'start' message,
 // sub-ms session create. Cold path: load creates the first session.
 async function beginSession(lang) {
+  const generation=liveGeneration;
   const wasWarm = !!(worker && workerLang === lang && workerReady);
   const canStream = await ensureEngine(lang);
+  if (generation!==liveGeneration) return false;
   if (!canStream || !worker) { sessionActive = false; return false; }
   if (wasWarm) {
     const started = new Promise((resolve) => { startedWaiter = resolve; });
     worker.postMessage({ type: 'start' });
     streaming = await started;
+    if (generation!==liveGeneration) return false;
   }
   sessionActive = !!streaming;
   if (sessionActive) drainAudio(false);
-  else audioRing.clear(); // final-only: whole PCM is kept separately
   return sessionActive;
 }
 
@@ -335,22 +337,21 @@ function unloadEngine() {
   resultWaiter = null;
   startedWaiter = null;
   framePool = [];
-  audioRing.clear();
 }
 
-// Move ring-buffered 16 kHz audio to the Worker in FRAME_SAMPLES frames,
+// Move buffered 16 kHz audio to the Worker in FRAME_SAMPLES frames,
 // reusing recycled transferable buffers. flushTail also sends the final
 // partial frame (on stop, so the last <64 ms is not lost).
 function drainAudio(flushTail) {
   if (!worker || !sessionActive) return;
-  while (audioRing.available() >= FRAME_SAMPLES ||
-         (flushTail && audioRing.available() > 0)) {
+  while (wholeLen - sentSamples >= FRAME_SAMPLES || (flushTail && sentSamples < wholeLen)) {
     const buffer = framePool.pop() || new ArrayBuffer(FRAME_SAMPLES * 4);
     const view = new Float32Array(buffer);
-    const frame = audioRing.read(FRAME_SAMPLES, view);
-    if (!frame) { framePool.push(buffer); break; }
+    const frame = wholeBuf.subarray(sentSamples, Math.min(wholeLen, sentSamples + FRAME_SAMPLES));
+    view.set(frame);
+    sentSamples += frame.length;
     worker.postMessage(
-      { type: 'audio', pcm: buffer, length: frame.length }, [buffer]);
+      { type: 'audio', generation:liveGeneration, pcm: buffer, length: frame.length }, [buffer]);
   }
 }
 
@@ -410,6 +411,7 @@ async function transcribeWhole(pcm, lang) {
 let committedWords = [];
 let partialWords = [];
 let liveTypedText = '';   // provisional text currently in the target app
+let liveGeneration = 0;
 let liveTargetText = '';  // newest text we want there
 const stableTracker = window.LiveTyping.createStableTracker({
   holdWords: 1, holdMs: 320,
@@ -421,14 +423,25 @@ const liveCoalescer = window.LiveTyping.createCoalescer({
   send: async (target) => {
     const diff = window.LiveDiff.diffUpdate(liveTypedText, target);
     if (!diff.backspaces && !diff.insert) { liveTypedText = target; return true; }
-    const res = await api.liveType(diff);
-    if (!res || !res.typed) return false;
+    const generation = liveGeneration;
+    let res = await api.liveType(diff);
+    for(let retry=0;res?.retry && retry<4;retry++) {
+      await new Promise(resolve=>setTimeout(resolve,100));
+      if (generation!==liveGeneration) return false;
+      res=await api.liveType(diff);
+    }
+    if (generation !== liveGeneration || !res) return false;
+    if (res.retry) return 'retry';
+    if (!res.typed) return false;
     liveTypedText = target;
     return true;
   },
 });
 
 function resetLive() {
+  liveGeneration++;
+  sentSamples=0;
+  detection=null; voicedSamples=0;
   candidate = ''; lastVoice = 0;
   committedWords = [];
   partialWords = [];
@@ -453,10 +466,7 @@ function liveText() { // full text incl. held tail (final / fallback)
 function publishLive(flush) {
   const display = stableTracker.observe(
     committedWords, partialWords, Date.now(), !!flush);
-  liveTargetText = cleanSpeech(wordsText(display));
-  if (recordingLang === 'fa' && englishTermsEnabled && window.EnglishTerms) {
-    liveTargetText = window.EnglishTerms.applyEnglishTerms(liveTargetText, englishTermsCustom);
-  }
+  liveTargetText = Dictation.process(wordsText(display),recordingLang,speech,false);
   if (heldTimer !== null) { clearTimeout(heldTimer); heldTimer = null; }
   if (flush) {
     liveCoalescer.flush(liveTargetText);
@@ -530,6 +540,28 @@ const MAX_SECONDS = 300;
 // buffer, appended per block — no per-chunk array churn.
 let wholeBuf = new Float32Array(16000 * 30);
 let wholeLen = 0;
+let detection=null, voicedSamples=0;
+function identify() {
+  if (detection) return detection;
+  const generation=liveGeneration, prefix=wholeBuf.slice(Math.max(0,wholeLen-96000),wholeLen);
+  detection=(async()=>{
+    const codes=(await api.listPacks()).filter(p=>p.installed).flatMap(p=>p.langs);
+    let code=await detectLanguage(name=>api.readAsset(name),prefix,codes).catch(()=>'fa');
+    if (generation!==liveGeneration) return;
+    // A verified pack may have been removed or damaged since detection.
+    // Retain the captured audio and use the built-in model in automatic mode.
+    if(code!=='fa') {
+      try { await ensureEngine(code); } catch { code='fa'; }
+      if(generation!==liveGeneration) return;
+    }
+    recordingLang=code;
+    if(state==='recording') {
+      const ok=await beginSession(code);
+      if(generation===liveGeneration) sessionReady=ok;
+    }
+  })().catch(()=>{if(generation===liveGeneration && recordingLang==='auto') recordingLang='fa';});
+  return detection;
+}
 function appendWhole(pcm) {
   if (wholeLen + pcm.length > wholeBuf.length) {
     const next = new Float32Array(
@@ -579,7 +611,10 @@ function onCaptureBlock(data, rms) {
   const pcm16k = resampler.process(data);
   if (pcm16k.length) {
     appendWhole(pcm16k);
-    audioRing.push(pcm16k);
+    if(recordingLang==='auto' && !detection && rms>=0.01) {
+      voicedSamples+=pcm16k.length;
+      if(voicedSamples>=24000) identify();
+    }
     drainAudio(false);
   }
   // Hard cap from captured audio itself (not the UI timer, which the
@@ -619,13 +654,13 @@ async function startRecording() {
   resetLive();
   vad.reset();
   wholeLen = 0;
-  audioRing.clear();
   // Mic + worklet module load in parallel; model session begins in
-  // parallel too (warm: instant; cold: audio waits in the ring buffer).
+  // parallel too (warm: instant; cold: audio waits in the message buffer).
   ensureAudioCtx();
   captureRate = audioCtx.sampleRate;
   resampler = window.AudioPipeline.createResampler(captureRate, 16000);
-  const sessionPromise = beginSession(recordingLang).catch((e) => {
+  const generation=liveGeneration;
+  const sessionPromise = recordingLang==='auto' ? Promise.resolve(false) : beginSession(recordingLang).catch((e) => {
     console.warn('live session unavailable:', e);
     return false;
   });
@@ -680,6 +715,7 @@ async function startRecording() {
   setState('recording');
   startWave();
   sessionPromise.then((ok) => {
+    if (generation!==liveGeneration) return;
     sessionReady = !!ok && capturing;
     if (sessionReady) drainAudio(false);
     else if (!capturing) sessionActive = false;
@@ -733,15 +769,10 @@ function mergedPcm16k() {
 // nothing typed yet the target's selection is still intact and main
 // leaves it untouched.
 async function clearProvisional() {
-  if (liveTypedText || liveTargetText) {
-    await liveCoalescer.flush(liveTargetText);
-    const res = await api.liveCancel();
-    liveTypedText = '';
-    liveTargetText = '';
-    if (!res || !res.ok) await api.liveAbandon('');
-  } else {
-    await api.liveCancel();
-  }
+  // The native queue serializes cancel behind any already submitted write.
+  // Drop delayed partials instead of inserting new text while cancelling.
+  resetLive();
+  await api.liveCancel();
 }
 
 async function stopAndTranscribe() {
@@ -749,6 +780,7 @@ async function stopAndTranscribe() {
   setState('transcribing', 'transcribing');
   await flushCapture(); // tail block lands while state blocks new typing
   stopCapture();
+  if(recordingLang==='auto' || detection) await identify();
   drainAudio(true); // final partial frame, queued before 'finish'
   sessionActive = false;
   const pcm = mergedPcm16k();
@@ -776,12 +808,7 @@ async function stopAndTranscribe() {
     // سوال» is ❓), then punctuation commands (bare «علامت سوال» is
     // ؟), then domain English terms (Persian model), then conservative
     // sentence tone (explicit marks win).
-    let processed = window.PunctuationCommands.applyPunctuationCommands(
-      window.EmojiCommands.applyEmojiCommands(cleanSpeech(String(rawText || '').trim())));
-    if (recordingLang === 'fa' && window.EnglishTerms && englishTermsEnabled) {
-      processed = window.EnglishTerms.applyEnglishTerms(processed, englishTermsCustom);
-    }
-    const text = window.PunctuationCommands.applySentenceTone(processed, recordingLang);
+    const text = Dictation.process(String(rawText || '').trim(),recordingLang,speech,true);
     if (!text) {
       await clearProvisional();
       feedback('error', 'noSpeech');
@@ -789,7 +816,7 @@ async function stopAndTranscribe() {
     }
     bar.title = text;
     customTitle = true;
-    if (liveTypedText || liveTargetText) {
+    if (liveTypedText || liveTargetText || liveCoalescer.pending || liveCoalescer.broken) {
       // Correct the provisional text in place (emoji commands included),
       // then give the user their clipboard back.
       const ok = await finaliseLive(text);
@@ -798,11 +825,11 @@ async function stopAndTranscribe() {
         feedback('done', 'pasted', 2600);
       } else {
         await api.liveAbandon(text);
-        feedback('done', 'inClipboard', 2600);
+        feedback(speech.copyClipboard ? 'done' : 'error', speech.copyClipboard ? 'inClipboard' : 'convertError', 2600);
       }
     } else {
       const res = await api.pasteText(text);
-      feedback('done', res.pasted ? 'pasted' : 'inClipboard', 2600);
+      feedback(res.pasted || speech.copyClipboard ? 'done' : 'error', res.pasted ? 'pasted' : speech.copyClipboard ? 'inClipboard' : 'convertError', 2600);
     }
   } catch (e) {
     console.error(e);
@@ -917,9 +944,9 @@ api.onCancel?.(async () => {
   if (state !== 'recording') return;
   setState('transcribing','transcribing');
   stopCapture();
+  liveGeneration++;
   sessionActive = sessionReady = false;
   wholeLen = 0;
-  audioRing.clear();
   try { await clearProvisional(); }
   finally { resetLive(); setState('idle'); scheduleWarmUnload(); }
 });
@@ -929,13 +956,19 @@ api.onNextMessage?.(async () => {
   sessionActive = sessionReady = false;
   resetLive();
   wholeLen = 0;
-  audioRing.clear();
   vad.reset();
+  recordingLang=speech.modelLang;
+  const generation=liveGeneration;
   startedAt = Date.now();
   try {
     await api.nextMessage();
-    if (state === 'recording') sessionReady = await beginSession(recordingLang);
-  } finally { switchingMessage = false; }
+    if (generation!==liveGeneration) return;
+    if (state === 'recording' && recordingLang!=='auto') {
+      const ok=await beginSession(recordingLang);
+      if (generation===liveGeneration) sessionReady=ok;
+    }
+  } catch { if (generation===liveGeneration) sessionReady=false; }
+  finally { switchingMessage = false; }
 });
 api.onTheme((theme) => { document.body.dataset.theme = theme; syncMode(); });
 api.onEdge((edge) => { document.body.dataset.edge = edge; });
@@ -945,8 +978,6 @@ if (api.onSettingsUpdated) {
   api.onSettingsUpdated((s) => {
     preferences = {...preferences,...s};
     if (compact) document.documentElement.style.setProperty('--mic-opacity', (s.opacity ?? 95) / 100);
-    if (typeof s.englishTerms === 'boolean') englishTermsEnabled = s.englishTerms;
-    if (typeof s.englishTermsCustom === 'string') englishTermsCustom = s.englishTermsCustom;
   });
 }
 api.getSettings().then((settings) => {
@@ -954,9 +985,7 @@ api.getSettings().then((settings) => {
   if (compact) document.documentElement.style.setProperty('--mic-opacity', (settings.opacity ?? 95) / 100);
   document.body.dataset.theme = settings.theme;
   document.body.dataset.edge = settings.edge;
-  insertMode = settings.insertMode === 'insert' ? 'insert' : 'replace';
-  englishTermsEnabled = settings.englishTerms !== false;
-  englishTermsCustom = settings.englishTermsCustom || '';
+  insertMode = settings.insertMode || 'replace';
   applyLanguage(settings); // also labels the mode chip
   syncMode();
 }).catch(() => { applyLanguage(); syncMode(); });

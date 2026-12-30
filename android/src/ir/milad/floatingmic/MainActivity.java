@@ -60,6 +60,8 @@ public class MainActivity extends Activity {
     private Typeface normal, boldFace;
     private final int[] positions = new int[3];
     private int checkId;
+    private LanguagePacks transfer;
+    private android.app.AlertDialog transferDialog;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -164,8 +166,7 @@ public class MainActivity extends Activity {
         settings.addView(makeNotificationCard());
         settings.addView(sectionLabel(s.sectionUpdate()));
         settings.addView(makeUpdates());
-        TextView footer = text(s.footer() + "\n" + s.versionLabel(currentVersion(),
-                !ThemePrefs.hasEnglishModel(this)), 12, p.sub, false);
+        TextView footer = text(s.footer() + "\nFloatingMic " + currentVersion(), 12, p.sub, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(18), 0, 0);
         settings.addView(footer);
@@ -342,18 +343,139 @@ public class MainActivity extends Activity {
 
     private View makeLanguageCard() {
         LinearLayout card = groupCard();
-        if (ThemePrefs.hasEnglishModel(this)) {
-            card.addView(languageRow(s.dictationLanguage(), s.faEnSub(),
-                    ThemePrefs.modelLang(this), lang -> {
-                        ThemePrefs.setModelLang(this, lang);
-                        notifySettingsChanged();
-                    }));
-        } else {
-            // Persian-only build: no English model shipped at all.
-            card.addView(infoRow(s.dictationLanguage() + " — " + s.persianOnly(),
-                    s.persianOnlySub()));
-        }
+        java.util.Set<String> installed = new java.util.LinkedHashSet<>();
+        installed.add("fa");
+        for (LanguagePacks pack : LanguagePacks.all(this)) if (pack.installed()) installed.addAll(pack.languages);
+        String[] codes = installed.toArray(new String[0]);
+        String[] labels = new String[codes.length];
+        for (int i = 0; i < codes.length; i++) labels[i] = LanguagePacks.label(codes[i], rtl);
+        card.addView(actionRow(s.dictationLanguage() + " · " + LanguagePacks.label(ThemePrefs.modelLang(this), rtl),
+                v -> new android.app.AlertDialog.Builder(this).setTitle(s.dictationLanguage())
+                        .setItems(labels, (d, i) -> selectLanguage(codes[i])).show()));
+        card.addView(actionRow(rtl ? "مدیریت و دانلود زبان‌ها" : "Manage language packs", v -> managePacks()));
+        card.addView(switchRow(rtl ? "دانلود بسته‌ها فقط با Wi-Fi" : "Download packs over Wi-Fi only",
+                rtl ? "تشخیص گفتار همیشه آفلاین است." : "Recognition always runs offline.",
+                ThemePrefs.wifiOnly(this),on -> ThemePrefs.setWifiOnly(this,on)));
         return card;
+    }
+
+    private void selectLanguage(String code) {
+        ThemePrefs.setModelLang(this, code);
+        notifySettingsChanged();
+        buildUi(false);
+    }
+
+    private void managePacks() {
+        java.util.List<LanguagePacks> packs = LanguagePacks.all(this);
+        String[] names = new String[packs.size()];
+        for (int i = 0; i < names.length; i++) {
+            LanguagePacks pack = packs.get(i);
+            java.util.List<String> labels = new java.util.ArrayList<>();
+            for (String code : pack.languages) labels.add(LanguagePacks.label(code, rtl));
+            names[i] = (pack.installed() ? "✓ " : "") + String.join(" / ", labels) + "\n" + pack.id +
+                    String.format(java.util.Locale.ROOT, " · %.1f MB", pack.size/1e6);
+        }
+        long used=0;
+        for(LanguagePacks pack:packs) used+=pack.file.length()+pack.part.length();
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(15),dp(8),dp(15),0);
+        EditText search=new EditText(this);
+        search.setHint(rtl?"جست‌وجوی زبان یا کد آن":"Search by language or code");
+        search.setSingleLine(true);
+        search.setTypeface(normal);
+        panel.addView(search);
+        android.widget.ListView list=new android.widget.ListView(this);
+        panel.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        java.util.ArrayList<Integer> shown=new java.util.ArrayList<>();
+        Runnable filter=()->{
+            String key=search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+            shown.clear();
+            java.util.ArrayList<String> rows=new java.util.ArrayList<>();
+            for(int i=0;i<names.length;i++) if(names[i].toLowerCase(java.util.Locale.ROOT).contains(key)) {
+                rows.add(names[i]); shown.add(i);
+            }
+            list.setAdapter(new android.widget.ArrayAdapter<>(this,android.R.layout.simple_list_item_1,rows));
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){filter.run();}
+            public void afterTextChanged(android.text.Editable s){}
+        });
+        filter.run();
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+                .setTitle(String.format(java.util.Locale.ROOT,"TinyASR · %.1f MB",used/1e6)).setView(panel).show();
+        dialog.getWindow().setLayout(-1,(int)(getResources().getDisplayMetrics().heightPixels*0.8));
+        list.setOnItemClickListener((parent,v,index,row)->{
+            int i=shown.get(index);dialog.dismiss();packOptions(packs.get(i),names[i]);
+        });
+    }
+
+    private void packOptions(LanguagePacks pack, String title) {
+        android.app.AlertDialog.Builder dialog = new android.app.AlertDialog.Builder(this).setTitle(title);
+        if (pack.installed()) {
+            String[] labels = new String[pack.languages.size()];
+            for (int i=0; i<labels.length; i++) labels[i] = LanguagePacks.label(pack.languages.get(i), rtl);
+            dialog.setItems(labels, (d, i) -> selectLanguage(pack.languages.get(i)))
+                    .setNegativeButton(rtl ? "حذف بسته" : "Remove pack", (d, i) -> {
+                        String active = ThemePrefs.modelLang(this);
+                        if (pack.remove()) selectLanguage(active.equals(ThemePrefs.modelLang(this)) ? active : "fa");
+                        else Toast.makeText(this, s.updateFailed(), Toast.LENGTH_SHORT).show();
+                    });
+        } else {
+            dialog.setMessage(rtl ? "دانلود مستقیم از Hugging Face، سپس دیکتهٔ آفلاین. فارسی همیشه روی دستگاه می‌ماند."
+                    : "Download from Hugging Face for offline use. Persian stays installed.");
+        }
+        String action = pack.installed() ? (rtl ? "نصب مجدد" : "Reinstall") : pack.part.exists()
+                ? (rtl ? "ادامهٔ دانلود" : "Resume") : (rtl ? "دانلود" : "Download");
+        if (!pack.installed() && pack.part.exists()) dialog.setNegativeButton(rtl?"حذف ناقص":"Discard",(d,i)->pack.remove());
+        dialog.setNeutralButton(rtl?"ورود فایل":"Import file",(d,i)-> {
+            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            startActivityForResult(picker, 700 + LanguagePacks.all(this).indexOf(pack));
+        });
+        dialog.setPositiveButton(action, (d, i) -> downloadPack(pack,null)).show();
+    }
+
+    @Override protected void onActivityResult(int code,int result,Intent data) {
+        super.onActivityResult(code,result,data);
+        if(code>=700 && code<700+LanguagePacks.all(this).size() && result==RESULT_OK && data!=null
+                && data.getData()!=null && "content".equals(data.getData().getScheme()))
+            downloadPack(LanguagePacks.all(this).get(code-700),data.getData());
+    }
+
+    private void downloadPack(LanguagePacks pack,Uri local) {
+        if(local==null && !LanguagePacks.networkAllowed(this)) {
+            Toast.makeText(this,rtl?"برای دانلود به Wi-Fi وصل شو.":"Connect to Wi-Fi to download.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!pack.start()) {
+            Toast.makeText(this, rtl ? "یک دانلود دیگر در حال انجام است" : "A download is in progress", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        transfer = pack;
+        android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this).setTitle(pack.id)
+                .setMessage(local == null ? "0% · huggingface.co" : (rtl ? "بررسی فایل…" : "Verifying file…"))
+                .setCancelable(false).setNegativeButton(rtl ? "لغو" : "Cancel", (d,i) -> pack.stop = 2);
+        if (local == null) builder.setNeutralButton(rtl ? "مکث" : "Pause", (d,i) -> pack.stop = 1);
+        android.app.AlertDialog box = transferDialog = builder.show();
+        new Thread(() -> {
+            boolean failed = false;
+            try { pack.install(getApplicationContext(),local,pct -> runOnUiThread(() -> {
+                if (box.isShowing() && !isDestroyed()) box.setMessage(pct + "% · huggingface.co");
+            })); } catch (Exception e) { failed = true; }
+            final boolean error = failed;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (box != transferDialog) return;
+                transfer = null;
+                transferDialog = null;
+                if (box.isShowing()) box.dismiss();
+                if (pack.stop != 0) return;
+                if (error) Toast.makeText(this, rtl?"نصب نشد. فایل، اتصال و فضای خالی را بررسی کن.":"Check file, connection and free space.", Toast.LENGTH_LONG).show();
+                else if(pack.languages.size()==1) selectLanguage(pack.languages.get(0));
+                else {buildUi(false);packOptions(pack,pack.id);}
+            });
+        }, "language-pack").start();
     }
 
     private interface LangListener {
@@ -784,12 +906,35 @@ public class MainActivity extends Activity {
 
     private View makeDictationCard() {
         LinearLayout card = groupCard();
-        card.addView(segmentedRow(s.insertMode(), s.insertModeSub(),
-                s.modeReplaceToEnd(), s.modeInsert(),
-                ThemePrefs.insertMode(this) == InsertLogic.MODE_INSERT ? 1 : 0,
-                index -> ThemePrefs.setInsertMode(this,
-                        index == 1 ? InsertLogic.MODE_INSERT
-                                : InsertLogic.MODE_REPLACE_TO_END)));
+        card.addView(infoRow(s.insertMode(), rtl ? "کرسر نمونه را جابه‌جا کن تا نتیجهٔ درج «دوست من» را ببینی."
+                : "Move the sample cursor to preview inserting “friend”."));
+        TextView result = text("", 14, p.primary, false);
+        EditText sample = new EditText(this) {
+            @Override protected void onSelectionChanged(int start, int end) {
+                super.onSelectionChanged(start, end);
+                if (start >= 0 && end >= 0) result.setText(InsertLogic.computeMode(getText().toString(), start, end,
+                        rtl ? "دوست من" : "friend", ThemePrefs.insertMode(MainActivity.this)).newText);
+            }
+        };
+        sample.setTextColor(p.text);
+        sample.setTypeface(normal);
+        sample.setText(rtl ? "سلام خوبی؟" : "Hello how are you?");
+        sample.setSelection(rtl ? 5 : 6);
+        SegmentedControl modes = new SegmentedControl(this);
+        modes.configure(rtl ? new String[]{"تا پایان", "بین متن", "افزودن به آخر"}
+                        : new String[]{"Replace to end", "Insert", "Append"}, ThemePrefs.insertMode(this), rtl,
+                p.container, p.primaryContainer, p.onPrimaryContainer, p.sub, p.divider, index -> {
+                    ThemePrefs.setInsertMode(this, index);
+                    result.setText(InsertLogic.computeMode(sample.getText().toString(), sample.getSelectionStart(),
+                            sample.getSelectionEnd(), rtl ? "دوست من" : "friend", index).newText);
+                });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(48));
+        params.setMargins(dp(14), 0, dp(14), 0);
+        card.addView(modes, params);
+        sample.setPadding(dp(20), dp(8), dp(20), dp(8));
+        result.setPadding(dp(20), dp(6), dp(20), dp(14));
+        card.addView(sample);
+        card.addView(result);
         card.addView(divider());
         card.addView(switchRow(rtl ? "تایپ پیوسته" : "Continuous typing",
                 rtl ? "بعد از ارسال یا پاک کردن کل متن، در همان کادر به گفتن ادامه بده. هر پیام تا ۵ دقیقه."
@@ -807,6 +952,24 @@ public class MainActivity extends Activity {
                     command.setVisibility(on ? View.VISIBLE : View.GONE);
                 }));
         card.addView(command);
+        card.addView(switchRow(rtl?"تبدیل عددهای گفتاری به رقم":"Format spoken numbers",
+                rtl?"مثل ساعت ده و نیم یا شماره تلفن":"For example, times and phone numbers",
+                ThemePrefs.spokenNumbers(this),on->ThemePrefs.setSpokenNumbers(this,on)));
+        card.addView(actionRow(rtl?"فرمان‌های ویرایش صوتی":"Voice editing commands",v->{
+            String examples=rtl?"pause=مکث دیکته\nresume=ادامه دیکته\nnext=پیام بعدی\nword=حذف کلمه آخر\nclear=پاک کن دیکته\nundo=برگردان ویرایش"
+                    :"pause=pause dictation\nresume=resume dictation\nnext=next message\nword=delete last word\nclear=clear dictation\nundo=undo edit";
+            String saved=ThemePrefs.voiceEdits(this);
+            EditText edit=new EditText(this);
+            edit.setTypeface(normal);
+            edit.setText(saved.isEmpty()?examples:saved);
+            edit.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2048)});
+            new android.app.AlertDialog.Builder(this).setTitle(rtl?"فرمان‌های ویرایش":"Edit commands")
+                    .setMessage(rtl?"هر خط: نام فرمان=عبارت دلخواه. هنگام مکث میکروفون روشن می‌ماند. پیام بعدی فقط خط جدید می‌سازد. برای فعال‌سازی ذخیره کن."
+                            :"One action=phrase per line. Pause leaves the microphone on. Next starts a new line without sending. Save to enable.")
+                    .setView(edit).setPositiveButton(s.save(),(d,i)->ThemePrefs.setVoiceEdits(this,edit.getText().toString()))
+                    .setNeutralButton(rtl?"غیرفعال":"Disable",(d,i)->ThemePrefs.setVoiceEdits(this,""))
+                    .setNegativeButton(android.R.string.cancel,null).show();
+        }));
         card.addView(divider());
         card.addView(switchRow(s.elongated(), s.elongatedSub(),
                 ThemePrefs.elongatedFix(this),
@@ -867,7 +1030,6 @@ public class MainActivity extends Activity {
     private View makeUpdates() {
         LinearLayout card = groupCard();
         String installed = currentVersion();
-        boolean faOnly = !ThemePrefs.hasEnglishModel(this);
         TextView status = text(rtl ? "فقط با درخواست تو به گیت‌هاب وصل می‌شود." : "Connects to GitHub only when you check.", 14, p.sub, false);
         status.setPadding(dp(18), dp(10), dp(18), dp(10));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -918,7 +1080,7 @@ public class MainActivity extends Activity {
             status.setText(rtl ? "در حال بررسی گیت‌هاب…" : "Checking GitHub…");
             new Thread(() -> {
                 ReleaseCheck response;
-                try { response = ReleaseCheck.fetch(installed, faOnly); }
+                try { response = ReleaseCheck.fetch(installed, true); }
                 catch (Exception ignored) { response = null; }
                 final ReleaseCheck result = response;
                 runOnUiThread(() -> {
@@ -933,7 +1095,7 @@ public class MainActivity extends Activity {
                         status.setText(rtl ? "نسخهٔ جدید منتشر شده، اما فایل مناسب این نسخه موجود نیست." : "Update available, but this build is missing.");
                     } else {
                         status.setText(rtl ? "نسخهٔ جدید آمادهٔ دانلود است." : "Update available and ready to download.");
-                        actionBtn.setText((rtl ? "دانلود " : "Download ") + "\u2066" + Strings.digits(result.tag, rtl) + "\u2069  ·  " + (faOnly ? s.persianOnly() : "فارسی + English"));
+                        actionBtn.setText((rtl ? "دانلود " : "Download ") + "\u2066" + Strings.digits(result.tag, rtl) + "\u2069");
                         actionBtn.setBackground(ripple(rounded(p.primaryContainer, 24, 0, 0), 24, withAlpha(p.primary, 50)));
                         actionBtn.setTextColor(p.onPrimaryContainer);
                         actionBtn.setOnClickListener(btn -> startInAppDownload(result, check, progress, actionBtn, status, id));
@@ -961,13 +1123,15 @@ public class MainActivity extends Activity {
 
         new Thread(() -> {
             java.io.File outFile = ApkProvider.apkFile(this);
-            java.io.File tmpFile = new java.io.File(outFile.getParentFile(), "update.apk.part");
+            java.io.File tmpFile = new java.io.File(outFile.getParentFile(), "pending-update.apk");
             boolean ok = false;
             try {
                 String currentUrl = result.download;
                 javax.net.ssl.HttpsURLConnection conn = null;
                 for (int hops = 0; hops < 6; hops++) {
                     java.net.URL u = new java.net.URL(currentUrl);
+                    if (!"https".equals(u.getProtocol()) || !("github.com".equals(u.getHost())
+                            || u.getHost().endsWith(".githubusercontent.com"))) throw new java.io.IOException();
                     conn = (javax.net.ssl.HttpsURLConnection) u.openConnection();
                     conn.setInstanceFollowRedirects(false);
                     conn.setConnectTimeout(15000);
@@ -978,7 +1142,8 @@ public class MainActivity extends Activity {
                         String loc = conn.getHeaderField("Location");
                         conn.disconnect();
                         if (loc == null) throw new java.io.IOException("Missing redirect");
-                        currentUrl = loc;
+                        currentUrl = new java.net.URL(u, loc).toString();
+                        conn = null;
                         continue;
                     }
                     if (code != 200) throw new java.io.IOException("HTTP " + code);
@@ -996,6 +1161,7 @@ public class MainActivity extends Activity {
                         if (updateCancelRequested || checkId != id) {
                             throw new java.io.IOException("Cancelled");
                         }
+                        if (readTotal + n > result.size) throw new java.io.IOException();
                         out.write(buf, 0, n);
                         readTotal += n;
                         long now = android.os.SystemClock.elapsedRealtime();
@@ -1022,8 +1188,17 @@ public class MainActivity extends Activity {
                 } finally {
                     conn.disconnect();
                 }
-                if (outFile.exists()) outFile.delete();
-                ok = tmpFile.renameTo(outFile) && outFile.length() > 100000;
+                if (tmpFile.length() != result.size || !result.hash.equals(LanguagePacks.digest(tmpFile)))
+                    throw new java.io.IOException();
+                PackageManager pm = getPackageManager();
+                android.content.pm.PackageInfo newer = pm.getPackageArchiveInfo(tmpFile.getPath(), PackageManager.GET_SIGNATURES);
+                android.content.pm.PackageInfo local = pm.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
+                if (newer == null || !getPackageName().equals(newer.packageName) || newer.versionCode <= local.versionCode
+                        || !result.tag.replaceFirst("^[vV]", "").equals(newer.versionName)
+                        || newer.signatures == null || newer.signatures.length == 0
+                        || !java.util.Arrays.equals(local.signatures, newer.signatures)) throw new java.io.IOException();
+                java.nio.file.Files.move(tmpFile.toPath(), outFile.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                ok = true;
             } catch (Exception ignored) {
                 tmpFile.delete();
                 ok = false;
@@ -1343,6 +1518,14 @@ public class MainActivity extends Activity {
         }
         refreshStatus();
         toggleButton.postDelayed(this::refreshStatus, 350);
+    }
+
+    @Override
+    protected void onDestroy() {
+        updateCancelRequested = true;
+        if (transfer != null && transfer.stop == 0) transfer.stop = 1;
+        if (transferDialog != null) transferDialog.dismiss();
+        super.onDestroy();
     }
 
     @Override

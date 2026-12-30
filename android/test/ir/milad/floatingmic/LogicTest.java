@@ -597,6 +597,15 @@ public class LogicTest {
 
         // --- replace-from-cursor-to-end (default) vs insert mode ---
         String tail = "سلام دنیا خوبی";
+        eq("append ignores selection", tail+" رفیق", InsertLogic.computeMode(tail,5,9,"رفیق",InsertLogic.MODE_APPEND).newText);
+        eq("append live from middle", tail+" رفیق", InsertLogic.liveUpdate(tail,4,4,"رفیق",InsertLogic.MODE_APPEND,true).newText);
+        for(int mode:new int[]{InsertLogic.MODE_REPLACE_TO_END,InsertLogic.MODE_INSERT,InsertLogic.MODE_APPEND}) {
+            live=InsertLogic.liveUpdate(tail,5,9,"",mode,true);
+            eq("empty partial restores selection " + mode,tail,live.newText);
+            eq("cancel restores range " + mode,"5,9",live.cursor+","+live.cursorEnd);
+        }
+        for(boolean legacy:new boolean[]{true,false}) eq("single APK " + legacy,"FloatingMic-3.7.apk",
+                UpdateLogic.releaseAsset("v3.7",new String[]{"FloatingMic-3.7-fa-en.apk","FloatingMic-3.7.apk"},legacy));
         // cursor after «سلام» (4), tail « دنیا خوبی»
         r = InsertLogic.computeMode(tail, 4, 4, "رفیق",
                 InsertLogic.MODE_REPLACE_TO_END);
@@ -734,7 +743,7 @@ public class LogicTest {
         eq("English digits", "call 1234567890", Strings.digits("call ۱۲۳٤٥٦۷۸۹۰",false));
         eq("Persian digits", "زمان ۱۲:۰۵", Strings.digits("زمان 12:05",true));
         eq("keycap preserved", "1️⃣", Strings.digits("1️⃣",true));
-        eq("English version", "Version 3.4  •  Persian", Strings.of("en").versionLabel("۳.۴",true));
+        eq("English version", "Version 3.7", Strings.of("en").versionLabel("۳.۷"));
         LiveTyping.PartialCoalescer queue = new LiveTyping.PartialCoalescer();
         queue.markFlushed("hello", 5, 1000);
         queue.offer("hello again", 5, 1001);

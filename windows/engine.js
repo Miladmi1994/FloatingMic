@@ -1,8 +1,8 @@
-// TinyASR engine wrapper — shared verbatim by the Electron renderer and the
+// TinyASR engine wrapper — shared verbatim by the WebView2 renderer and the
 // Node verification test. TinyASR C/WASM API:
 //   tinyasr_alloc / tinyasr_load(model, vad) / tinyasr_file_new(M, lang, beam)
 // opts.lang is the TinyASR language code for the loaded model ('fa' for
-// fa.tzf, 'en' for en.tzf / en-ru-uk); it must match the model file.
+// fa.tzf, 'en' for en-fa); it must match the model file.
 //   tinyasr_file_push(float32 16kHz chunks) / tinyasr_file_finish /
 //   tinyasr_file_next -> JSON array of words ({w|word|text, ...})
 // Live streaming uses the session API (tinyasr.h "Live audio"):
@@ -25,7 +25,7 @@
     var MEM = null;    // wasm memory
     var M = 0;         // tinyasr_models*
     var beam = opts.beam || 0;
-    var langCode = /^[a-z]{2}(-[A-Za-z]+)?$/.test(opts.lang || '') ? opts.lang : 'fa';
+    var langCode = /^[a-z]{2,3}([-_][\p{L}0-9]+)*$/u.test(opts.lang || '') ? opts.lang : 'fa';
 
     function mem() { return new Uint8Array(MEM.buffer); }
     function str(p) {
@@ -71,7 +71,10 @@
       var err = x.tinyasr_alloc(512);
       mem()[err] = 0;
       var f = x.tinyasr_file_new(M, lang[0], beam, err, 512);
-      if (!f) throw new Error('tinyasr_file_new failed: ' + (str(err) || 'unknown error'));
+      var failure = f ? '' : str(err);
+      x.tinyasr_dealloc(lang[0], lang[1]);
+      x.tinyasr_dealloc(err, 512);
+      if (!f) throw new Error('tinyasr_file_new failed: ' + (failure || 'unknown error'));
       var out = [];
       function drain() {
         for (var r; (r = x.tinyasr_file_next(f));) out.push(JSON.parse(str(r)));
@@ -123,9 +126,10 @@
       mem()[err] = 0;
       var clock = x.tinyasr_clock ? x.tinyasr_clock() : 0;
       var s = x.tinyasr_session_new(M, lang[0], clock, beam, 0, err, 512);
+      var failure = s ? '' : str(err);
       x.tinyasr_dealloc(lang[0], lang[1]);
-      if (!s) throw new Error('tinyasr_session_new failed: ' + (str(err) || 'unknown error'));
       x.tinyasr_dealloc(err, 512);
+      if (!s) throw new Error('tinyasr_session_new failed: ' + (failure || 'unknown error'));
       var closed = false;
       function events(jsonPtr) {
         var json = str(jsonPtr);

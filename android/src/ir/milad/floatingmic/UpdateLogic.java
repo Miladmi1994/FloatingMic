@@ -55,6 +55,7 @@ final class UpdateLogic {
         if (tag == null || !tag.matches("[vV]?[0-9]{1,6}(\\.[0-9]{1,6}){1,3}")) return null;
         String version = tag.replaceFirst("^[vV]", "");
         String expected = "FloatingMic-" + version + (persianOnly ? "-fa-only.apk" : "-fa-en.apk");
+        for (String name : names) if (("FloatingMic-" + version + ".apk").equals(name)) return name;
         for (String name : names) {
             if (expected.equals(name)) return name;
             if (persianOnly && ("FloatingMic-" + version + "-fa.apk").equals(name)) return name;

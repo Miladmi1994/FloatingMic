@@ -45,6 +45,7 @@ public class InsertAccessibilityService extends AccessibilityService {
     /** Immutable snapshot of the focused editable field at a moment in time. */
     public static final class Snapshot {
         final String packageName;
+        final int windowId;
         final String viewId;
         final String className;
         final String text;      // effective user text (placeholder stripped)
@@ -53,8 +54,9 @@ public class InsertAccessibilityService extends AccessibilityService {
         final Rect bounds;
         final long capturedAtMs; // elapsedRealtime
 
-        Snapshot(String pkg, String viewId, String cls, String text,
+        Snapshot(int windowId, String pkg, String viewId, String cls, String text,
                  int selStart, int selEnd, Rect bounds) {
+            this.windowId = windowId;
             this.packageName = pkg;
             this.viewId = viewId;
             this.className = cls;
@@ -66,6 +68,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         }
 
         private Snapshot(Snapshot o, int selStart, int selEnd) {
+            this.windowId = o.windowId;
             this.packageName = o.packageName;
             this.viewId = o.viewId;
             this.className = o.className;
@@ -86,7 +89,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         }
 
         boolean sameField(Snapshot other) {
-            if (other == null) return false;
+            if (other == null || windowId != other.windowId) return false;
             return InsertLogic.sameField(
                     packageName, viewId, className, boundsArray(), text,
                     other.packageName, other.viewId, other.className,
@@ -196,7 +199,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         String baseText;
         int selStart, selEnd; // original selection/cursor (cancel restores it)
         int mode;             // InsertLogic.MODE_*
-        boolean stableSeen;   // committed text arrived: tail may be replaced
+        boolean stableSeen;   // first visible text arrived: apply the chosen mode
         int displaySelEnd;    // range end the field currently displays
         String expectedText; // what the field should currently show
         boolean wrote;       // provisional text currently in the field
@@ -245,9 +248,8 @@ public class InsertAccessibilityService extends AccessibilityService {
     }
 
     /**
-     * Show/update provisional text in place. {@code stable} = committed
-     * (stable) text has arrived; in replace-to-end mode the tail stays
-     * visible until then. False = live stopped.
+     * Show/update provisional text in place. A visible hypothesis activates
+     * the chosen insertion mode. False means the write could not be made.
      */
     public static boolean updateLive(String provisional, boolean stable) {
         InsertAccessibilityService s = instance;
@@ -300,11 +302,11 @@ public class InsertAccessibilityService extends AccessibilityService {
         if (t == null) return false;
         try {
             Snapshot now = snapshotOf(t.node);
-            Snapshot snap = (atStart != null && atStart.sameField(now))
-                    ? atStart : null;
+            if (atStart != null && (!atStart.sameField(now) || !atStart.text.equals(now.text))) return false;
+            Snapshot snap = atStart;
             // The touch-down snapshot is the intent: it wins over a
             // live selection the overlay tap may have collapsed to the
-            // end, even if the text changed cosmetically meanwhile.
+            // end while the original text stayed unchanged.
             int[] sel = InsertLogic.chooseDictationSelection(
                     now.text, now.selStart, now.selEnd,
                     snap == null ? null : snap.text,
@@ -410,7 +412,9 @@ public class InsertAccessibilityService extends AccessibilityService {
             } catch (Exception ignored) {
                 target = null;
             }
-            if (target == null && !l.continued) recycleLiveNode(l);
+            // Preserve the original node during transient focus loss so the
+            // next partial or clear event can safely resume this conversation.
+            if (target == null) return false;
         }
         // After Send a blank editor in a different chat can have the same view ID.
         // Only resume on the cached editor, even when focus is briefly lost.
@@ -502,7 +506,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         if (!ThemePrefs.copyClipboard(this)) return false;
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) return false;
-        int provStart = l.selStart;
+        int provStart = l.mode == InsertLogic.MODE_APPEND ? l.baseText.length() : l.selStart;
         // Region currently shown: what we last wrote (displaySelEnd),
         // or — nothing written yet — the final range itself, so paste
         // still replaces cursor -> end in replace-to-end mode.
@@ -512,7 +516,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         int provEnd = l.expectedText.length()
                 - (l.baseText.length() - rangeEnd);
         if (provEnd < provStart) provEnd = provStart;
-        setSelection(node, provStart, provEnd);
+        if (!selectForPaste(node, provStart, provEnd, l.expectedText)) return false;
         // Segment to paste over the provisional region: the dictated
         // text normally; on an empty final it is the originally
         // selected text / replaced tail, so paste restores it instead
@@ -522,12 +526,12 @@ public class InsertAccessibilityService extends AccessibilityService {
             int finalRangeEnd = InsertLogic.dictationRange(
                     l.baseText, l.selStart, l.selEnd, l.mode, true)[1];
             segment = l.baseText.substring(
-                    Math.min(l.selStart, l.baseText.length()),
+                    Math.min(provStart, l.baseText.length()),
                     Math.min(finalRangeEnd, l.baseText.length()));
         } else {
             int segEnd = Math.max(r.cursor, r.cursorEnd);
             segment = r.newText.substring(
-                    Math.min(l.selStart, r.newText.length()),
+                    Math.min(provStart, r.newText.length()),
                     Math.min(segEnd, r.newText.length()));
         }
         cm.setPrimaryClip(ClipData.newPlainText("floating-mic", segment));
@@ -553,11 +557,7 @@ public class InsertAccessibilityService extends AccessibilityService {
                 target = null;
             }
         }
-        if (target == null) {
-            acquired = acquireTarget();
-            if (acquired == null) return;
-            target = acquired.node;
-        }
+        if (target == null) return;
         try {
             Snapshot now = snapshotOf(target);
             // Only restore if the field still shows exactly what we
@@ -660,6 +660,13 @@ public class InsertAccessibilityService extends AccessibilityService {
                 if (nodePkg != null
                         && nodePkg.toString().equals(getPackageName())) return;
                 tracked = snapshotOf(source);
+                // Some providers update the event offsets before the cached node.
+                if (type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
+                        && event.getFromIndex() >= 0 && event.getToIndex() >= 0
+                        && event.getFromIndex() <= tracked.text.length() && event.getToIndex() <= tracked.text.length()) {
+                    tracked = tracked.withSelection(InsertLogic.normalizeSelection(tracked.text,
+                            event.getFromIndex(), event.getToIndex()));
+                }
                 OverlayService.onEditableFocusChanged(true);
             } finally {
                 source.recycle();
@@ -695,6 +702,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         CharSequence pkg = node.getPackageName();
         CharSequence cls = node.getClassName();
         return new Snapshot(
+                node.getWindowId(),
                 pkg == null ? null : pkg.toString(),
                 node.getViewIdResourceName(),
                 cls == null ? null : cls.toString(),
@@ -818,6 +826,7 @@ public class InsertAccessibilityService extends AccessibilityService {
                                Snapshot atStart, Snapshot atFinish, int mode) {
         Snapshot live = snapshotOf(node);
         String current = live.text;
+        if (atStart != null && (!atStart.sameField(live) || !atStart.text.equals(current))) return false;
 
         // The touch-down snapshot is the user's intent (cursor parked
         // back / text selected); the finish snapshot only substitutes
@@ -866,7 +875,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         if (!ThemePrefs.copyClipboard(this)) return false;
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
-            setSelection(node, range[0], range[1]);
+            if (!selectForPaste(node, range[0], range[1], current)) return false;
             cm.setPrimaryClip(ClipData.newPlainText("floating-mic",
                     result.newText.substring(range[0], result.cursor)));
             if (node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return true;
@@ -884,6 +893,13 @@ public class InsertAccessibilityService extends AccessibilityService {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private boolean selectForPaste(AccessibilityNodeInfo node, int start, int end, String expected) {
+        setSelection(node, start, end);
+        if (!node.refresh() || !isDictationField(node)) return false;
+        Snapshot now = snapshotOf(node);
+        return expected.equals(now.text) && start == now.selStart && end == now.selEnd;
     }
 
     private void setSelection(AccessibilityNodeInfo node, int start, int end) {

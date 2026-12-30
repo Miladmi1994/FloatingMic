@@ -2,7 +2,7 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; worklet-src 'self'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://fmpack.localhost; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; worklet-src 'self'; style-src 'unsafe-inline'">
 <title>میکروفون شناور</title>
 <style>
   /* Floating shortcut bar, docked flush to a screen edge (window sized by
@@ -328,6 +328,8 @@
   <script src="audio-pipeline.js"></script>
   <script src="live-typing.js"></script>
   <script src="speech-text.js"></script>
+  <script src="dictation.js"></script>
+  <script src="lid.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

@@ -14,6 +14,8 @@ final class ReleaseCheck {
     static final String RELEASES = "https://github.com/" + REPO + "/releases";
     final String tag, download;
     final boolean newer;
+    final String hash;
+    final long size;
 
     ReleaseCheck(JSONObject release, String current, boolean faOnly) throws Exception {
         tag = release.getString("tag_name");
@@ -28,7 +30,12 @@ final class ReleaseCheck {
                 names[i] = asset.getString("name");
         }
         String file = UpdateLogic.releaseAsset(tag, names, faOnly);
-        download = file == null ? null : RELEASES + "/download/" + tag + "/" + file;
+        JSONObject match = null;
+        for (int i = 0; file != null && i < names.length; i++) if (file.equals(names[i])) match = assets.getJSONObject(i);
+        size = match == null ? 0 : match.optLong("size");
+        String digest = match == null ? "" : match.optString("digest");
+        hash = digest.matches("sha256:[a-f0-9]{64}") ? digest.substring(7) : null;
+        download = hash == null || size < 100000 || size > 150000000 ? null : RELEASES + "/download/" + tag + "/" + file;
     }
 
     static ReleaseCheck fetch(String current, boolean faOnly) throws Exception {

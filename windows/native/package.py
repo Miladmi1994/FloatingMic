@@ -1,6 +1,6 @@
 """Build the portable distribution from the verified Android assets."""
 from pathlib import Path
-import gzip, hashlib, shutil, zipfile, tempfile
+import hashlib, shutil, zipfile, tempfile
 
 native = Path(__file__).resolve().parent
 root = native.parents[1]
@@ -12,15 +12,19 @@ out = Path(stage.name)/'FloatingMic'
 web = out/'web'
 (web/'model').mkdir(parents=True,exist_ok=True)
 files = []
+for name in ('dictation.js','lid.js'):
+    files.append(Path(shutil.copyfile(assets/name,web/name)))
 files.append(Path(shutil.copyfile(root/'android/res/font/vazirmatn.ttf',web/'vazirmatn.ttf')))
+files.append(Path(shutil.copyfile(root/'android/res/raw/vazirmatn_ofl.txt',web/'vazirmatn_ofl.txt')))
+for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
+    files.append(Path(shutil.copyfile(root/name,web/name)))
 for name, digest in {
     'fa.tzf':'a80a02ad9ebf8d07b44ab748f7117a76406dab060b4db24d919095e4aab18d8e',
-    'en.tzf':'78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69',
     'silero_vad.onnx':'f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31',
     'tinyasr.wasm':'feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7',
     'tinyasr-relaxed.wasm':'02f5b68c069a71596817992adfdfeb1657e979b39fdb9463c48ecbef7acf1e1d',
 }.items():
-    data = gzip.decompress((assets/'en.tzf.gz').read_bytes()) if name=='en.tzf' else (assets/name).read_bytes()
+    data = (assets/name).read_bytes()
     if hashlib.sha256(data).hexdigest()!=digest:
         raise ValueError('Invalid asset: '+name)
     dest = web/'model'/name

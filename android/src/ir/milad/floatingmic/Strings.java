@@ -30,11 +30,6 @@ final class Strings {
         return fa ? "زبان همین صفحه و پیام‌ها" : "Language of this screen and messages";
     }
     String dictationLanguage() { return fa ? "زبان گفتار" : "Dictation language"; }
-    String dictationLanguageSub() {
-        return fa
-                ? "مدل تبدیل صدا به متن؛ هر دو مدل داخل برنامه‌اند"
-                : "Speech-to-text model; both models are built in";
-    }
     String persian() { return fa ? "فارسی" : "Persian"; }
     String english() { return fa ? "انگلیسی" : "English"; }
 
@@ -44,8 +39,8 @@ final class Strings {
     }
     String insertModeSub() {
         return fa
-                ? "جایگزینی تا پایان: از کرسر تا آخر متن با گفته‌ات عوض می‌شود؛ درج بین متن: گفته‌ات وسط متن می‌نشیند و بقیه می‌ماند. متن انتخاب‌شده در هر دو حالت جایگزین می‌شود"
-                : "Replace to end: dictation replaces from the cursor to the end; Insert in place: it goes in at the cursor and the rest stays. Selected text is replaced in both modes";
+                ? "تا پایان: متن بعد از کرسر عوض می‌شود. بین متن: ادامهٔ متن می‌ماند. در این دو حالت اگر متنی انتخاب شده باشد فقط همان قسمت عوض می‌شود. افزودن به آخر، انتخاب را حفظ می‌کند و در پایان می‌نویسد."
+                : "Replace to end overwrites the tail. Insert keeps it. Both replace a selection. Append always writes at the end.";
     }
     String modeReplaceToEnd() { return fa ? "جایگزینی تا پایان" : "Replace to end"; }
     String modeInsert() { return fa ? "درج بین متن" : "Insert in place"; }
@@ -87,7 +82,8 @@ final class Strings {
     String helpBody() {
         if (fa) {
             return "• در هر برنامه‌ای داخل کادر متن بزن، بعد روی زبانهٔ باریک لبهٔ صفحه بزن و حرف بزن؛ کلمه‌ها همان لحظه سر جای کرسر تایپ می‌شوند و برای پایان دوباره بزن.\n"
-                    + "• اگر بخشی از متن را انتخاب کرده باشی، گفته‌ات جای همان بخش می‌نشیند. اگر کرسر را وسط متن برگردانده باشی، پیش‌فرض از کرسر تا آخر متن جایگزین می‌شود؛ از تنظیمات «درج متن» می‌توانی «درج بین متن» را انتخاب کنی.\n"
+                    + "• در «گفتار» می‌توانی از محل کرسر تا پایان را عوض کنی، بین متن بنویسی یا همیشه به آخر اضافه کنی. دو حالت اول فقط بخش انتخاب‌شده را جایگزین می‌کنند.\n"
+                    + "• فارسی همراه برنامه است. برای انگلیسی یا زبان‌های دیگر، «گفتار ← مدیریت و دانلود زبان‌ها» را باز کن و بعد از نصب، زبان گفتار را انتخاب کن.\n"
                     + "• ایموجی صوتی، فارسی و انگلیسی: «سه تا ایموجی خنده» یا “three laughing emojis” ← 😂😂😂؛ «دو تا قلب» یا “two hearts” ← ❤️❤️.\n"
                     + "• علائم نگارشی صوتی: «علامت سوال» ؟، «علامت تعجب» !، «ویرگول» ،، «نقطه ویرگول» ؛، «دو نقطه» :، «سه نقطه» …، «پرانتز باز/بسته»، «گیومه»، «خط تیره»، «خط جدید»، «پاراگراف جدید» و در پایان جمله «نقطه» .؛ انگلیسی هم: question mark, exclamation point, comma, period و…\n"
                     + "• لحن جمله خودکار فهمیده می‌شود: جملهٔ سوالی (آیا…، چرا…، چطور…) با ؟ و تعجبی (چه قشنگه، وای، آفرین) با ! تمام می‌شود، اگر خودت علامتی نگفته باشی.\n"
@@ -99,13 +95,14 @@ final class Strings {
                     + "• اعلان ثابت را از تنظیمات «اعلان» می‌توانی کمینه/پنهان کنی؛ اندروید حذف کاملش را اجازه نمی‌دهد. اندازه، سمت، جای عمودی، تخت‌بودن و شفافیت زبانه هم در «دکمهٔ شناور» است.";
         }
         return "• In any app, tap a text field, tap the slim tab at the screen edge, and speak. Words type live at the cursor; tap again to finish.\n"
-                + "• If you selected some text first, your dictation replaces just that part. If you moved the cursor back into the text, dictation replaces from the cursor to the end by default; switch to “Insert in place” under Text insertion to keep the tail.\n"
+                + "• Under Dictation, choose Replace to end or Insert to replace a selection, or Append to always add text at the end.\n"
+                + "• Persian is included. For English and other languages, open Dictation → Manage language packs, install a pack and select the language.\n"
                 + "• Voice emoji, English and Persian: “three laughing emojis” or «سه تا ایموجی خنده» → 😂😂😂; “two hearts” or «دو تا قلب» → ❤️❤️.\n"
                 + "• Voice punctuation: question mark ?, exclamation point !, comma ,, semicolon ;, colon :, ellipsis …, open/close parenthesis and quote, dash, new line, new paragraph, and period at the end of a sentence; Persian too: «علامت سوال» ؟، «ویرگول» ،، «خط جدید»…\n"
                 + "• Sentence tone is detected: questions (why…, are you…) end with ? and exclamations (wow, what a day) with !, unless you dictated a mark yourself.\n"
                 + "• Long-press the tab to expand it without recording; long-press while recording to cancel.\n"
                 + "• Drag the tab to move it; drag it across the screen to switch edges.\n"
-                + "• The model loads only while recording and leaves memory afterwards; idle means no animation and no timers.\n"
+                + "• The model loads when you expand the button or start recording. It stays in memory briefly for the next message.\n"
                 + "• If no text field is focused, enable clipboard copying to paste manually.\n"
                 + "• Stop by voice: end your dictation with “تمام” (changeable under Dictation) and recording stops by itself; the command is not written. Stretched words are normalized too: “soooo” → so.\n"
                 + "• The persistent notification can be made minimal/hidden under Notification; Android does not allow removing it entirely. Tab size, side, vertical position, flat mode and transparency live under Floating button.";
@@ -118,15 +115,6 @@ final class Strings {
 
     // ---- v3.0: edge button, dictation extras, notification, updates ----
     String sectionDictation() { return fa ? "گفتار" : "Dictation"; }
-    String persianOnly() { return fa ? "فقط فارسی" : "Persian only"; }
-    String persianOnlySub() {
-        return fa ? "این نسخه فقط مدل فارسی دارد؛ حجم کمتر"
-                : "This build ships the Persian model only; smaller download";
-    }
-    String faEnSub() {
-        return fa ? "هر دو مدل فارسی و انگلیسی داخل برنامه‌اند"
-                : "Both Persian and English models are built in";
-    }
     String edgeSize() { return fa ? "اندازهٔ دکمهٔ لبه" : "Edge button size"; }
     String sizeSmall() { return fa ? "کوچک" : "Small"; }
     String sizeMedium() { return fa ? "متوسط" : "Medium"; }
@@ -213,10 +201,8 @@ final class Strings {
         return out.toString();
     }
 
-    String versionLabel(String v, boolean faOnly) {
-        v = digits(v, fa);
-        return fa ? "نسخه " + v + (faOnly ? "  •  فارسی" : "  •  فارسی + English")
-                : "Version " + v + (faOnly ? "  •  Persian" : "  •  Persian + English");
+    String versionLabel(String v) {
+        return (fa ? "نسخه " : "Version ") + digits(v, fa);
     }
     private static String faDigits(int n) {
         String s = String.valueOf(n);
