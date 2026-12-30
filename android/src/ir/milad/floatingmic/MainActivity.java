@@ -659,6 +659,52 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    private View multilineEditRow(String title, String hint, String value,
+                                  TextListener listener) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(20), dp(12), dp(20), dp(14));
+        row.addView(text(title, 15, p.text, false));
+        EditText edit = new EditText(this);
+        edit.setText(value);
+        edit.setHint(hint);
+        edit.setMinLines(2);
+        edit.setMaxLines(5);
+        edit.setSingleLine(false);
+        edit.setTextSize(13);
+        edit.setTextColor(p.text);
+        edit.setHintTextColor(p.sub);
+        edit.setBackground(rounded(p.container, 14, 0, 0));
+        edit.setPadding(dp(14), dp(10), dp(14), dp(10));
+        edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        edit.setTypeface(normal);
+        edit.setGravity(Gravity.START | Gravity.TOP);
+        edit.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        LinearLayout.LayoutParams editLp = wrap();
+        editLp.setMargins(0, dp(8), 0, dp(8));
+        row.addView(edit, editLp);
+        Button save = new Button(this);
+        save.setText(s.save());
+        save.setTypeface(boldFace);
+        save.setStateListAnimator(null);
+        save.setTextSize(14);
+        save.setAllCaps(false);
+        save.setTextColor(p.onPrimaryContainer);
+        save.setBackground(ripple(rounded(p.primaryContainer, 999, 0, 0),
+                999, withAlpha(p.primary, 50)));
+        LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40));
+        save.setLayoutParams(saveLp);
+        save.setOnClickListener(v -> {
+            listener.onText(edit.getText().toString());
+            dismissEditor();
+            Toast.makeText(this, s.saved(), Toast.LENGTH_SHORT).show();
+            edit.clearFocus();
+        });
+        row.addView(save);
+        return row;
+    }
+
     private View actionRow(String title, View.OnClickListener listener) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -725,6 +771,12 @@ public class MainActivity extends Activity {
                     renderThemeCards();
                     notifySettingsChanged();
                 }, true));
+        card.addView(divider());
+        card.addView(switchRow(s.onlyInTextField(), s.onlyInTextFieldSub(),
+                ThemePrefs.onlyInTextField(this), on -> {
+                    ThemePrefs.setOnlyInTextField(this, on);
+                    notifySettingsChanged();
+                }));
         return card;
     }
 
@@ -759,6 +811,18 @@ public class MainActivity extends Activity {
         card.addView(switchRow(s.elongated(), s.elongatedSub(),
                 ThemePrefs.elongatedFix(this),
                 on -> ThemePrefs.setElongatedFix(this, on)));
+        card.addView(divider());
+        View customGlossary = multilineEditRow(s.englishTermsCustom(), s.englishTermsCustomHint(),
+                ThemePrefs.englishTermsCustom(this),
+                value -> ThemePrefs.setEnglishTermsCustom(this, value));
+        customGlossary.setVisibility(ThemePrefs.englishTerms(this) ? View.VISIBLE : View.GONE);
+        card.addView(switchRow(s.englishTerms(), s.englishTermsSub(),
+                ThemePrefs.englishTerms(this), on -> {
+                    ThemePrefs.setEnglishTerms(this, on);
+                    android.transition.TransitionManager.beginDelayedTransition(card);
+                    customGlossary.setVisibility(on ? View.VISIBLE : View.GONE);
+                }));
+        card.addView(customGlossary);
         card.addView(divider());
         card.addView(switchRow(s.copyClipboard(), s.copyClipboardSub(),
                 ThemePrefs.copyClipboard(this),
@@ -798,6 +862,8 @@ public class MainActivity extends Activity {
         catch (PackageManager.NameNotFoundException e) { return "–"; }
     }
 
+    private volatile boolean updateCancelRequested = false;
+
     private View makeUpdates() {
         LinearLayout card = groupCard();
         String installed = currentVersion();
@@ -817,14 +883,36 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = wrap();
         lp.setMargins(dp(16), dp(4), dp(16), dp(6));
         card.addView(check, lp);
-        TextView download = text("", 15, p.primary, true);
-        download.setPadding(dp(18), dp(14), dp(18), dp(14));
-        download.setGravity(Gravity.CENTER);
-        download.setVisibility(View.GONE);
-        card.addView(download);
+
+        android.widget.ProgressBar progress = new android.widget.ProgressBar(
+                this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progress.setProgress(0);
+        progress.setVisibility(View.GONE);
+        if (Build.VERSION.SDK_INT >= 21) {
+            progress.setProgressTintList(ColorStateList.valueOf(p.primary));
+        }
+        LinearLayout.LayoutParams progLp = wrap();
+        progLp.setMargins(dp(18), dp(6), dp(18), dp(4));
+        card.addView(progress, progLp);
+
+        Button actionBtn = new Button(this);
+        actionBtn.setAllCaps(false);
+        actionBtn.setTypeface(boldFace);
+        actionBtn.setTextSize(15);
+        actionBtn.setBackground(ripple(rounded(p.primaryContainer, 24, 0, 0), 24, withAlpha(p.primary, 50)));
+        actionBtn.setStateListAnimator(null);
+        actionBtn.setTextColor(p.onPrimaryContainer);
+        actionBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams actLp = wrap();
+        actLp.setMargins(dp(16), dp(4), dp(16), dp(8));
+        card.addView(actionBtn, actLp);
+
         check.setOnClickListener(v -> {
             int id = ++checkId;
-            download.setVisibility(View.GONE);
+            updateCancelRequested = true;
+            actionBtn.setVisibility(View.GONE);
+            progress.setVisibility(View.GONE);
             check.setEnabled(false);
             check.setAlpha(.55f);
             status.setText(rtl ? "در حال بررسی گیت‌هاب…" : "Checking GitHub…");
@@ -844,32 +932,143 @@ public class MainActivity extends Activity {
                     } else if (result.download == null) {
                         status.setText(rtl ? "نسخهٔ جدید منتشر شده، اما فایل مناسب این نسخه موجود نیست." : "Update available, but this build is missing.");
                     } else {
-                        status.setText(Build.VERSION.SDK_INT >= 29
-                                ? (rtl ? "نسخهٔ جدید آماده است. فایل در پوشهٔ دانلودها ذخیره می‌شود." : "Update available. The file will be saved in Downloads.")
-                                : (rtl ? "نسخهٔ جدید آماده است. دانلود در مرورگر باز می‌شود." : "Update available. Download opens in your browser."));
-                        download.setText((rtl ? "دانلود " : "Download ") + "\u2066" + Strings.digits(result.tag,rtl) + "\u2069  ·  " + (faOnly ? s.persianOnly() : "فارسی + English"));
-                        download.setOnClickListener(button -> {
-                            if (Build.VERSION.SDK_INT < 29) { openLink(result.download); return; }
-                            Uri uri = Uri.parse(result.download);
-                            String file = uri.getLastPathSegment();
-                            try {
-                                android.app.DownloadManager manager = getSystemService(android.app.DownloadManager.class);
-                                manager.enqueue(new android.app.DownloadManager.Request(uri)
-                                        .setTitle(file)
-                                        .setMimeType("application/vnd.android.package-archive")
-                                        .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, file)
-                                        .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED));
-                                download.setVisibility(View.GONE);
-                                status.setText(rtl ? "دانلود به صف اضافه شد. پیشرفت آن را در دانلودهای گوشی ببین." : "Queued. Check Downloads for progress.");
-                            } catch (RuntimeException unavailable) { openLink(result.download); }
-                        });
-                        download.setVisibility(View.VISIBLE);
+                        status.setText(rtl ? "نسخهٔ جدید آمادهٔ دانلود است." : "Update available and ready to download.");
+                        actionBtn.setText((rtl ? "دانلود " : "Download ") + "\u2066" + Strings.digits(result.tag, rtl) + "\u2069  ·  " + (faOnly ? s.persianOnly() : "فارسی + English"));
+                        actionBtn.setBackground(ripple(rounded(p.primaryContainer, 24, 0, 0), 24, withAlpha(p.primary, 50)));
+                        actionBtn.setTextColor(p.onPrimaryContainer);
+                        actionBtn.setOnClickListener(btn -> startInAppDownload(result, check, progress, actionBtn, status, id));
+                        actionBtn.setVisibility(View.VISIBLE);
                     }
                 });
             }, "release-check").start();
         });
         card.addView(actionRow(s.updateCheck(), v -> openLink(ReleaseCheck.RELEASES)));
         return card;
+    }
+
+    private void startInAppDownload(ReleaseCheck result, Button check,
+                                    android.widget.ProgressBar progress,
+                                    Button actionBtn, TextView status, int id) {
+        updateCancelRequested = false;
+        check.setEnabled(false);
+        check.setAlpha(.55f);
+        progress.setIndeterminate(true);
+        progress.setProgress(0);
+        progress.setVisibility(View.VISIBLE);
+        status.setText(s.updateDownloading());
+        actionBtn.setText(s.updateCancel());
+        actionBtn.setOnClickListener(v -> updateCancelRequested = true);
+
+        new Thread(() -> {
+            java.io.File outFile = ApkProvider.apkFile(this);
+            java.io.File tmpFile = new java.io.File(outFile.getParentFile(), "update.apk.part");
+            boolean ok = false;
+            try {
+                String currentUrl = result.download;
+                javax.net.ssl.HttpsURLConnection conn = null;
+                for (int hops = 0; hops < 6; hops++) {
+                    java.net.URL u = new java.net.URL(currentUrl);
+                    conn = (javax.net.ssl.HttpsURLConnection) u.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(20000);
+                    conn.setRequestProperty("User-Agent", "FloatingMic-Android");
+                    int code = conn.getResponseCode();
+                    if (code >= 300 && code < 400) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null) throw new java.io.IOException("Missing redirect");
+                        currentUrl = loc;
+                        continue;
+                    }
+                    if (code != 200) throw new java.io.IOException("HTTP " + code);
+                    break;
+                }
+                if (conn == null) throw new java.io.IOException("No connection");
+                long total = conn.getContentLengthLong();
+                try (java.io.InputStream in = conn.getInputStream();
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(tmpFile)) {
+                    byte[] buf = new byte[16384];
+                    long readTotal = 0;
+                    long lastUi = 0;
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        if (updateCancelRequested || checkId != id) {
+                            throw new java.io.IOException("Cancelled");
+                        }
+                        out.write(buf, 0, n);
+                        readTotal += n;
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        if (now - lastUi >= 120 || (total > 0 && readTotal >= total)) {
+                            lastUi = now;
+                            final long done = readTotal;
+                            final long tot = total;
+                            runOnUiThread(() -> {
+                                if (isFinishing() || isDestroyed() || checkId != id) return;
+                                if (tot > 0) {
+                                    int pct = (int) Math.min(100, (done * 100L) / tot);
+                                    progress.setIndeterminate(false);
+                                    progress.setProgress(pct);
+                                    String mbDone = String.format(java.util.Locale.US, "%.1f", done / (1024f * 1024f));
+                                    String mbTot = String.format(java.util.Locale.US, "%.1f", tot / (1024f * 1024f));
+                                    status.setText(Strings.digits(pct + "%  (" + mbDone + " / " + mbTot + " MB)", rtl));
+                                } else {
+                                    String mbDone = String.format(java.util.Locale.US, "%.1f", done / (1024f * 1024f));
+                                    status.setText(s.updateDownloading() + " " + Strings.digits(mbDone + " MB", rtl));
+                                }
+                            });
+                        }
+                    }
+                } finally {
+                    conn.disconnect();
+                }
+                if (outFile.exists()) outFile.delete();
+                ok = tmpFile.renameTo(outFile) && outFile.length() > 100000;
+            } catch (Exception ignored) {
+                tmpFile.delete();
+                ok = false;
+            }
+            final boolean success = ok;
+            final boolean cancelled = updateCancelRequested;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || checkId != id) return;
+                check.setEnabled(true);
+                check.setAlpha(1);
+                if (success) {
+                    progress.setIndeterminate(false);
+                    progress.setProgress(100);
+                    status.setText(s.updateReady());
+                    actionBtn.setText(s.updateInstall());
+                    actionBtn.setBackground(ripple(rounded(p.primary, 24, 0, 0), 24, 0x45FFFFFF));
+                    actionBtn.setTextColor(p.onPrimary);
+                    actionBtn.setOnClickListener(v -> installDownloadedApk(status));
+                } else {
+                    progress.setVisibility(View.GONE);
+                    status.setText(cancelled ? (rtl ? "دانلود لغو شد." : "Download cancelled.") : s.updateFailed());
+                    actionBtn.setText((rtl ? "دانلود " : "Download ") + "\u2066" + Strings.digits(result.tag, rtl) + "\u2069");
+                    actionBtn.setOnClickListener(btn -> startInAppDownload(result, check, progress, actionBtn, status, id));
+                }
+            });
+        }, "apk-download").start();
+    }
+
+    private void installDownloadedApk(TextView status) {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            status.setText(s.updateInstallPerm());
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {}
+            return;
+        }
+        Intent install = new Intent(Intent.ACTION_VIEW);
+        install.setDataAndType(ApkProvider.contentUri(), "application/vnd.android.package-archive");
+        install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(install);
+        } catch (Exception e) {
+            Toast.makeText(this, s.updateFailed(), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openLink(String url) {

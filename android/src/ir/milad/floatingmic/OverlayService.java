@@ -104,9 +104,15 @@ public class OverlayService extends Service {
     private static final long LONG_PRESS_MS = 450;
 
     private static volatile boolean running = false;
+    private static volatile OverlayService instance;
 
     public static boolean isRunning() {
         return running;
+    }
+
+    static void onEditableFocusChanged(boolean focused) {
+        OverlayService s = instance;
+        if (s != null) s.main.post(() -> s.handleEditableFocus(focused));
     }
 
     private enum Ui { COLLAPSED, EXPANDED_IDLE, RECORDING, TRANSCRIBING, DONE }
@@ -179,6 +185,14 @@ public class OverlayService extends Service {
     private String lastPartial = "";
     private final LiveTyping.PartialCoalescer partialCoalescer =
             new LiveTyping.PartialCoalescer();
+    private boolean onlyInTextField = false;
+    private boolean editableFocused = false;
+    private final Runnable hideOverlayRunnable = () -> {
+        if (view != null && onlyInTextField && !editableFocused
+                && ui == Ui.COLLAPSED) {
+            view.setVisibility(View.GONE);
+        }
+    };
 
     // ---------- lifecycle ----------
 
@@ -190,6 +204,7 @@ public class OverlayService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        instance = this;
         running = true;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         theme = ThemePrefs.theme(this);
@@ -200,8 +215,11 @@ public class OverlayService extends Service {
         edgeSize = ThemePrefs.edgeSize(this);
         flatTab = ThemePrefs.flatTab(this);
         edgeOpacity = ThemePrefs.edgeOpacity(this);
+        onlyInTextField = ThemePrefs.onlyInTextField(this);
+        editableFocused = InsertAccessibilityService.captureSnapshot() != null;
         startForegroundWithNotification();
         createFloatingView(); // collapsed tab only; engine NOT created here
+        updateOverlayVisibility();
     }
 
     @Override
@@ -219,6 +237,7 @@ public class OverlayService extends Service {
             edgeSize = ThemePrefs.edgeSize(this);
             flatTab = ThemePrefs.flatTab(this);
             edgeOpacity = ThemePrefs.edgeOpacity(this);
+            onlyInTextField = ThemePrefs.onlyInTextField(this);
             if (ui != Ui.RECORDING && ui != Ui.TRANSCRIBING) {
                 edgeRight = ThemePrefs.edgeRight(this);
                 tabYDp = ThemePrefs.tabYDp(this);
@@ -233,12 +252,29 @@ public class OverlayService extends Service {
             }
             startForegroundWithNotification(); // refresh notification language
             applyUi(true);
+            updateOverlayVisibility();
         }
         return START_STICKY;
     }
 
+    private void handleEditableFocus(boolean focused) {
+        editableFocused = focused;
+        updateOverlayVisibility();
+    }
+
+    private void updateOverlayVisibility() {
+        if (view == null) return;
+        main.removeCallbacks(hideOverlayRunnable);
+        if (!onlyInTextField || editableFocused || ui != Ui.COLLAPSED) {
+            if (view.getVisibility() != View.VISIBLE) view.setVisibility(View.VISIBLE);
+        } else {
+            main.postDelayed(hideOverlayRunnable, 400);
+        }
+    }
+
     @Override
     public void onDestroy() {
+        if (instance == this) instance = null;
         running = false;
         InsertAccessibilityService.clearTrackedField();
         main.removeCallbacksAndMessages(null);
@@ -733,8 +769,13 @@ public class OverlayService extends Service {
 
     private String maybeNormalize(String text) {
         text = Strings.digits(text, ThemePrefs.LANG_FA.equals(modelLang));
-        return ThemePrefs.elongatedFix(this)
-                ? SpeechText.normalizeElongated(text) : text;
+        if (ThemePrefs.elongatedFix(this)) {
+            text = SpeechText.normalizeElongated(text);
+        }
+        if (ThemePrefs.LANG_FA.equals(modelLang) && ThemePrefs.englishTerms(this)) {
+            text = EnglishTerms.apply(text, ThemePrefs.englishTermsCustom(this));
+        }
+        return text;
     }
 
     /**

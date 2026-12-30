@@ -61,6 +61,8 @@ let uiLang = 'fa';
 let modelLang = 'fa';
 let recordingLang = 'fa'; // model snapshot for the recording in progress
 let insertMode = 'replace'; // replace-to-document-end (default) | insert
+let englishTermsEnabled = true;
+let englishTermsCustom = '';
 let statusKey = 'ready';  // strings.js key behind the status label
 let customTitle = false;  // bar.title holds a transcript/error, not the hint
 const t = (key) => window.Strings.t(uiLang, key);
@@ -741,11 +743,14 @@ async function stopAndTranscribe() {
     }
     // Final-text pipeline: emoji commands first (so «ایموجی علامت
     // سوال» is ❓), then punctuation commands (bare «علامت سوال» is
-    // ؟), then conservative sentence tone (explicit marks win).
-    const text = window.PunctuationCommands.applySentenceTone(
-      window.PunctuationCommands.applyPunctuationCommands(
-        window.EmojiCommands.applyEmojiCommands(String(rawText || '').trim())),
-      recordingLang);
+    // ؟), then domain English terms (Persian model), then conservative
+    // sentence tone (explicit marks win).
+    let processed = window.PunctuationCommands.applyPunctuationCommands(
+      window.EmojiCommands.applyEmojiCommands(String(rawText || '').trim()));
+    if (recordingLang === 'fa' && window.EnglishTerms && englishTermsEnabled) {
+      processed = window.EnglishTerms.applyEnglishTerms(processed, englishTermsCustom);
+    }
+    const text = window.PunctuationCommands.applySentenceTone(processed, recordingLang);
     if (!text) {
       await clearProvisional();
       feedback('error', 'noSpeech');
@@ -837,10 +842,18 @@ api.onTheme((theme) => { document.body.dataset.theme = theme; syncMode(); });
 api.onEdge((edge) => { document.body.dataset.edge = edge; });
 api.onLanguage((langs) => applyLanguage(langs));
 api.onInsertMode((mode) => applyInsertMode(mode));
+if (api.onSettingsUpdated) {
+  api.onSettingsUpdated((s) => {
+    if (typeof s.englishTerms === 'boolean') englishTermsEnabled = s.englishTerms;
+    if (typeof s.englishTermsCustom === 'string') englishTermsCustom = s.englishTermsCustom;
+  });
+}
 api.getSettings().then((settings) => {
   document.body.dataset.theme = settings.theme;
   document.body.dataset.edge = settings.edge;
   insertMode = settings.insertMode === 'insert' ? 'insert' : 'replace';
+  englishTermsEnabled = settings.englishTerms !== false;
+  englishTermsCustom = settings.englishTermsCustom || '';
   applyLanguage(settings); // also labels the mode chip
   syncMode();
 }).catch(() => { applyLanguage(); syncMode(); });

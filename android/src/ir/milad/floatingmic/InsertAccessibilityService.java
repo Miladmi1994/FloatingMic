@@ -629,20 +629,38 @@ public class InsertAccessibilityService extends AccessibilityService {
             int type = event.getEventType();
             if (type != AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
                     && type != AccessibilityEvent.TYPE_VIEW_FOCUSED
-                    && type != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+                    && type != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+                    && type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 return;
             }
             CharSequence pkg = event.getPackageName();
             if (pkg != null && pkg.toString().equals(getPackageName())) return;
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                Target t = acquireTarget();
+                boolean hasField = t != null;
+                if (t != null) t.recycleAll();
+                OverlayService.onEditableFocusChanged(hasField);
+                return;
+            }
             AccessibilityNodeInfo source = event.getSource();
             if (source == null) return;
             try {
-                if (source.isPassword()) { tracked = null; return; }
-                if (!isDictationField(source)) return;
+                if (source.isPassword()) {
+                    tracked = null;
+                    OverlayService.onEditableFocusChanged(false);
+                    return;
+                }
+                if (!isDictationField(source)) {
+                    if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+                        OverlayService.onEditableFocusChanged(false);
+                    }
+                    return;
+                }
                 CharSequence nodePkg = source.getPackageName();
                 if (nodePkg != null
                         && nodePkg.toString().equals(getPackageName())) return;
                 tracked = snapshotOf(source);
+                OverlayService.onEditableFocusChanged(true);
             } finally {
                 source.recycle();
             }

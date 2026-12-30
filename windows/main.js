@@ -24,17 +24,20 @@ const fs = require('fs');
 const { pasteTextPreservingClipboard, snapshotClipboard, restoreClipboard } = require('./clipboard-paste');
 const Strings = require('./strings');
 const { createSendKeysHelper } = require('./sendkeys-helper');
+const { createFocusWatcher } = require('./focus-watcher');
 const Insertion = require('./insertion');
 const sendKeysHelper = createSendKeysHelper({ idleMs: 60000 });
 
 app.disableHardwareAcceleration();
 
 let win = null;
+let settingsWin = null;
 let tray = null;
 let quitting = false;
 let state = 'idle'; // idle | recording | transcribing | done | error
 let mode = 'collapsed'; // collapsed | expanded | recording | busy
 let lastTranscript = ''; // tray-menu recovery copy
+let textFieldFocused = false;
 
 // Window size (DIP) per theme + mode. Renderer CSS matches these exactly.
 const SIZES = {
@@ -44,7 +47,10 @@ const SIZES = {
 const THEMES = ['edge', 'island'];
 
 // ---- persisted settings (theme / dock edge / vertical position) -----------
-const settings = { theme: 'edge', edge: 'right', centerY: null, uiLang: 'fa', modelLang: 'fa', insertMode: 'replace' };
+const settings = {
+  theme: 'edge', edge: 'right', centerY: null, uiLang: 'fa', modelLang: 'fa',
+  insertMode: 'replace', onlyInTextField: true, englishTerms: true, englishTermsCustom: '',
+};
 function settingsFile() { return path.join(app.getPath('userData'), 'settings.json'); }
 function loadSettings() {
   try {
@@ -55,6 +61,9 @@ function loadSettings() {
     if (Strings.isLang(s.uiLang)) settings.uiLang = s.uiLang;
     if (Strings.isLang(s.modelLang)) settings.modelLang = s.modelLang;
     settings.insertMode = Insertion.normalizeInsertMode(s.insertMode);
+    if (typeof s.onlyInTextField === 'boolean') settings.onlyInTextField = s.onlyInTextField;
+    if (typeof s.englishTerms === 'boolean') settings.englishTerms = s.englishTerms;
+    if (typeof s.englishTermsCustom === 'string') settings.englishTermsCustom = s.englishTermsCustom;
   } catch (_) { /* first run: defaults */ }
 }
 function saveSettings() {
@@ -70,7 +79,7 @@ const t = (key) => Strings.t(settings.uiLang, key);
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => showWindow());
+  app.on('second-instance', () => showSettingsWindow());
   app.whenReady().then(start);
 }
 
@@ -81,12 +90,73 @@ function start() {
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media');
 
   createWindow();
+  createSettingsWindow();
   createTray();
   registerShortcuts();
+  syncFocusWatcher();
   screen.on('display-metrics-changed', () => applyLayout());
   screen.on('display-removed', () => applyLayout());
 
-  app.on('activate', showWindow);
+  app.on('activate', showSettingsWindow);
+}
+
+const focusWatcher = createFocusWatcher({
+  onChange: (focused) => {
+    textFieldFocused = focused;
+    syncOverlayVisibility();
+  },
+});
+
+function syncFocusWatcher() {
+  if (settings.onlyInTextField) focusWatcher.start();
+  else focusWatcher.stop();
+  syncOverlayVisibility();
+}
+
+function syncOverlayVisibility() {
+  if (!win) return;
+  if (!settings.onlyInTextField || textFieldFocused || state === 'recording' || state === 'transcribing') {
+    if (!win.isVisible()) win.showInactive();
+  } else if (win.isVisible()) {
+    win.hide();
+  }
+}
+
+function createSettingsWindow() {
+  if (settingsWin) return;
+  settingsWin = new BrowserWindow({
+    width: 420,
+    height: 760,
+    minWidth: 360,
+    minHeight: 560,
+    resizable: true,
+    maximizable: false,
+    show: false,
+    title: t('appName'),
+    icon: path.join(__dirname, 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+  settingsWin.setMenuBarVisibility(false);
+  settingsWin.loadFile(path.join(__dirname, 'settings.html'));
+  // Clicking X minimizes to System Tray instead of quitting.
+  settingsWin.on('close', (e) => {
+    if (!quitting) {
+      e.preventDefault();
+      settingsWin.hide();
+    }
+  });
+  settingsWin.on('closed', () => { settingsWin = null; });
+}
+
+function showSettingsWindow() {
+  if (!settingsWin) createSettingsWindow();
+  settingsWin.show();
+  settingsWin.focus();
 }
 
 // Anchor the window flush to the docked edge, centred on settings.centerY.
@@ -195,7 +265,7 @@ function createWindow() {
   // Explicit WS_EX_NOACTIVATE on the overlay HWND (applied by the
   // helper when it next runs — hover/recording — not at idle).
   sendKeysHelper.setOverlay(overlayHwnd());
-  win.once('ready-to-show', () => win.showInactive());
+  win.once('ready-to-show', () => { if (!settings.onlyInTextField) win.showInactive(); });
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   win.on('closed', () => { win = null; });
 }
@@ -313,6 +383,7 @@ function menuTemplate() {
       click: () => { if (lastTranscript) clipboard.writeText(lastTranscript); },
     },
     { type: 'separator' },
+    { label: t('openSettings'), click: showSettingsWindow },
     { label: t('showBar'), click: showWindow },
     { label: t('hideBar'), click: () => win && win.hide() },
     { type: 'separator' },
@@ -324,6 +395,7 @@ function createTray() {
   const icon = nativeImage.createFromPath(path.join(__dirname, 'icon.png'));
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon.resize({ width: 32, height: 32 }));
   tray.on('click', toggleRecording);
+  tray.on('double-click', showSettingsWindow);
   refreshTrayMenu();
 }
 
@@ -346,6 +418,7 @@ function registerShortcuts() {
 
 function quit() {
   quitting = true;
+  focusWatcher.stop();
   sendKeysHelper.dispose();
   globalShortcut.unregisterAll();
   app.quit();
@@ -418,7 +491,49 @@ ipcMain.handle('get-settings', () => ({
   theme: settings.theme, edge: settings.edge,
   uiLang: settings.uiLang, modelLang: settings.modelLang,
   insertMode: settings.insertMode,
+  onlyInTextField: settings.onlyInTextField,
+  englishTerms: settings.englishTerms,
+  englishTermsCustom: settings.englishTermsCustom,
 }));
+
+ipcMain.handle('update-settings', (_e, patch) => {
+  if (!patch || typeof patch !== 'object') return settings;
+  if (THEMES.includes(patch.theme)) setTheme(patch.theme);
+  if (patch.edge === 'left' || patch.edge === 'right') {
+    settings.edge = patch.edge;
+    saveSettings();
+    applyLayout();
+    if (win) win.webContents.send('edge-changed', settings.edge);
+  }
+  if (Strings.isLang(patch.uiLang)) setUiLang(patch.uiLang);
+  if (Strings.isLang(patch.modelLang)) setModelLang(patch.modelLang);
+  if (patch.insertMode) setInsertMode(patch.insertMode);
+  if (typeof patch.onlyInTextField === 'boolean') {
+    settings.onlyInTextField = patch.onlyInTextField;
+    saveSettings();
+    syncFocusWatcher();
+  }
+  if (typeof patch.englishTerms === 'boolean') {
+    settings.englishTerms = patch.englishTerms;
+    saveSettings();
+  }
+  if (typeof patch.englishTermsCustom === 'string') {
+    settings.englishTermsCustom = patch.englishTermsCustom;
+    saveSettings();
+  }
+  if (win) win.webContents.send('settings-updated', {
+    englishTerms: settings.englishTerms,
+    englishTermsCustom: settings.englishTermsCustom,
+  });
+  return {
+    theme: settings.theme, edge: settings.edge,
+    uiLang: settings.uiLang, modelLang: settings.modelLang,
+    insertMode: settings.insertMode,
+    onlyInTextField: settings.onlyInTextField,
+    englishTerms: settings.englishTerms,
+    englishTermsCustom: settings.englishTermsCustom,
+  };
+});
 
 ipcMain.on('state-changed', (_e, s) => {
   if (STATE_KEYS[s]) {
@@ -437,6 +552,7 @@ ipcMain.on('state-changed', (_e, s) => {
       sendKeysHelper.warm();
       pendingCapture = captureForRecording();
     }
+    syncOverlayVisibility();
     refreshTrayMenu();
   }
 });

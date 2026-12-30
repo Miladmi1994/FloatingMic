@@ -160,6 +160,26 @@ final class Strings {
         return fa ? "متن نهایی در کلیپ‌بورد هم کپی می‌شود تا بتوانی آن را در کادر دلخواه بچسبانی."
                 : "The final text is also copied; if no text field is focused you paste it from there";
     }
+    String englishTerms() { return fa ? "اصلاح اصطلاحات انگلیسی" : "English technical terms"; }
+    String englishTermsSub() {
+        return fa ? "اصطلاحات تخصصی حوزه‌های مختلف (مثل کامیت ← commit، فیگما ← Figma، سئو ← SEO) انگلیسی نوشته می‌شوند"
+                : "Domain terms spoken in Persian (e.g. کامیت → commit, فیگما → Figma, سئو → SEO) are written in English";
+    }
+    String englishTermsCustom() { return fa ? "واژه‌نامهٔ شخصی" : "Custom glossary"; }
+    String englishTermsCustomHint() {
+        return fa ? "هر خط: فارسی=English (یا -فارسی برای حذف)" : "One per line: فارسی=English (or -فارسی to disable)";
+    }
+    String onlyInTextField() { return fa ? "نمایش فقط در کادر متن" : "Show only in text fields"; }
+    String onlyInTextFieldSub() {
+        return fa ? "دکمهٔ شناور فقط هنگام کلیک روی کادر متن ظاهر می‌شود (نیازمند دسترسی‌پذیری)"
+                : "Show the floating button only when a text box is focused (requires Accessibility)";
+    }
+    String updateInstall() { return fa ? "به‌روزرسانی" : "Update"; }
+    String updateCancel() { return fa ? "لغو" : "Cancel"; }
+    String updateDownloading() { return fa ? "در حال دانلود…" : "Downloading…"; }
+    String updateReady() { return fa ? "دانلود کامل شد. برای نصب روی به‌روزرسانی بزن." : "Download complete. Tap Update to install."; }
+    String updateFailed() { return fa ? "دانلود ناموفق بود. دوباره تلاش کن." : "Download failed. Try again."; }
+    String updateInstallPerm() { return fa ? "ابتدا مجوز نصب برنامه را فعال کن و سپس دوباره روی به‌روزرسانی بزن." : "Allow installing apps first, then tap Update again."; }
     String sectionNotification() { return fa ? "اعلان" : "Notification"; }
     String notifMode() { return fa ? "اعلان ثابت" : "Persistent notification"; }
     String notifNormal() { return fa ? "معمولی" : "Normal"; }

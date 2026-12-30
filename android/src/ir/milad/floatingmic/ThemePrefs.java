@@ -35,6 +35,9 @@ final class ThemePrefs {
     private static final String KEY_AUTO_STOP_CMD = "auto_stop_cmd";
     private static final String KEY_COPY_CLIPBOARD = "copy_clipboard";
     private static final String KEY_ELONGATED = "elongated_fix";
+    private static final String KEY_ENGLISH_TERMS = "english_terms";
+    private static final String KEY_ENGLISH_TERMS_CUSTOM = "english_terms_custom";
+    private static final String KEY_ONLY_IN_TEXT_FIELD = "only_in_text_field";
 
 
     // Notification modes (foreground service notice).
@@ -211,6 +214,32 @@ final class ThemePrefs {
 
     static void setElongatedFix(Context c, boolean on) {
         prefs(c).edit().putBoolean(KEY_ELONGATED, on).apply();
+    }
+
+    /** Convert domain-specific English terms spoken in Persian to English. Default on. */
+    static boolean englishTerms(Context c) {
+        return prefs(c).getBoolean(KEY_ENGLISH_TERMS, true);
+    }
+
+    static void setEnglishTerms(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_ENGLISH_TERMS, on).apply();
+    }
+
+    static String englishTermsCustom(Context c) {
+        return prefs(c).getString(KEY_ENGLISH_TERMS_CUSTOM, "");
+    }
+
+    static void setEnglishTermsCustom(Context c, String rules) {
+        prefs(c).edit().putString(KEY_ENGLISH_TERMS_CUSTOM, rules == null ? "" : rules.trim()).apply();
+    }
+
+    /** Show floating button only when a text field is focused. Default off. */
+    static boolean onlyInTextField(Context c) {
+        return prefs(c).getBoolean(KEY_ONLY_IN_TEXT_FIELD, false);
+    }
+
+    static void setOnlyInTextField(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_ONLY_IN_TEXT_FIELD, on).apply();
     }
 
     private static Boolean hasEnglishModelCache;

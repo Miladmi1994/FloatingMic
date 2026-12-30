@@ -16,6 +16,7 @@ javac -encoding UTF-8 -d "$OUT" \
   src/ir/milad/floatingmic/SpringCurve.java \
   src/ir/milad/floatingmic/LiveTyping.java \
   src/ir/milad/floatingmic/SpeechText.java \
+  src/ir/milad/floatingmic/EnglishTerms.java \
   src/ir/milad/floatingmic/UpdateLogic.java \
   test/ir/milad/floatingmic/LogicTest.java
 java -cp "$OUT" ir.milad.floatingmic.LogicTest

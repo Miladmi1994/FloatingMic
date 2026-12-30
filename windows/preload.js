@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('floatingMic', {
     return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   },
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  updateSettings: (patch) => ipcRenderer.invoke('update-settings', patch),
+  onSettingsUpdated: (cb) => ipcRenderer.on('settings-updated', (_e, s) => cb(s)),
   onToggle: (cb) => ipcRenderer.on('toggle-recording', () => cb()),
   onTheme: (cb) => ipcRenderer.on('theme-changed', (_e, theme) => cb(theme)),
   onEdge: (cb) => ipcRenderer.on('edge-changed', (_e, edge) => cb(edge)),
