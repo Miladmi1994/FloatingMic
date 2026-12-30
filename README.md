@@ -19,9 +19,9 @@
 
 **از ۳٫۲ و ۳٫۳ مستقیماً به ۳٫۴ به‌روزرسانی کن.** برای ۳٫۰ و ۳٫۱ به دلیل تغییر کلید، پیش از حذف نسخهٔ قدیمی تنظیماتت را یادداشت کن.
 
-- ‏**اندروید ۸+، فقط فارسی** — `FloatingMic-3.4-fa-only.apk`
-- ‏**اندروید ۸+، فارسی + انگلیسی** — `FloatingMic-3.4-fa-en.apk`
-- ‏**ویندوز** — `FloatingMic-Windows-1.5.0.zip` (بدون نصب‌کننده؛ بازش کن و `FloatingMic.exe` را اجرا کن)
+- ‏**اندروید ۸+، فقط فارسی** — [FloatingMic-3.5-fa-only.apk](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.5/FloatingMic-3.5-fa-only.apk)
+- ‏**اندروید ۸+، فارسی + انگلیسی** — [FloatingMic-3.5-fa-en.apk](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.5/FloatingMic-3.5-fa-en.apk)
+- ‏**ویندوز** — [FloatingMic-Windows.zip](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.5.1/FloatingMic-Windows.zip) (بسته را کامل استخراج کن و `FloatingMic.exe` را اجرا کن؛ نیازمند WebView2)
 
 ‏بعد از دانلود، هش فایل را با `SHA256SUMS` همان ریلیز بررسی کن؛ روش کار در
 [SECURITY.md](SECURITY.md) آمده. اگر Play Protect فایل را مضر تشخیص داد، نصب را متوقف کن.
@@ -79,13 +79,14 @@
 cd android && ./build.sh        # خروجی: ../FloatingMic-3.0-fa-en.apk (امضای دیباگ؛ VARIANT=fa برای فارسی‌تنها)
 cd android && ./run-tests.sh    # تست واحد منطق روی JVM
 
-# ویندوز — Electron؛ سورس در windows/ ، مدل‌ها در windows/model/
-cd windows && node --test "test/*.test.js" # تست‌ها
+# ویندوز — Rust و WebView2، از ریشهٔ پروژه
+node --test windows/test/*.test.js
+cargo test --release --locked --manifest-path windows/native/Cargo.toml
+cargo build --release --locked --manifest-path windows/native/Cargo.toml
+python windows/native/package.py
 ```
 
-‏بسته‌بندی ویندوز فعلاً دستی است: سورس `windows/` به‌همراه `model/` داخل
-`resources/app/` یک توزیع Electron ‏(34.5.8، ‏win32-x64) قرار می‌گیرد و exe همان
-Electron با نام FloatingMic عرضه می‌شود.
+‏برای آماده‌سازی مدل‌ها و پیش‌نیازهای ساخت، [راهنمای ویندوز](windows/native/README.md) را ببین.
 
 ## مجوز (License)
 

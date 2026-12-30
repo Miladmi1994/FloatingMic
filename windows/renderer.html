@@ -71,7 +71,7 @@
   #micBtn {
     border-radius: 50%; flex: none; border: none; padding: 0;
     display: flex; align-items: center; justify-content: center;
-    cursor: pointer; outline: none; pointer-events: none; position: relative;
+    cursor: pointer; outline: none; position: relative;
     transition: background-color .2s var(--ease-standard),
                 color .2s var(--ease-standard),
                 transform .15s var(--ease-standard);
@@ -282,16 +282,31 @@
       animation: none !important; transition: none !important;
     }
   }
+  body.native #bar { padding:0!important; border:0!important; background:transparent; cursor:default; }
+  body.native #bar > :not(#micBtn) { display:none!important; }
+  body.native #bar #micBtn {
+    display:flex; width:100%; height:100%; background:#141414; color:white;
+    border:0; border-radius:50%; opacity:0; transform:scale(.86); pointer-events:none;
+    transition:opacity .14s ease, transform .14s ease, background-color .16s ease;
+  }
+  body.native.mic-visible #bar #micBtn { opacity:var(--mic-opacity,.95); transform:scale(1); pointer-events:auto; transition-duration:.18s; }
+  body.native #bar:active #micBtn { transform:scale(.94); }
+  body.native #bar #micBtn:hover { background:#333; }
+  body.native #bar #micBtn svg { width:64%; height:64%; }
+  body.native[data-theme="island"] #bar #micBtn { background:white; color:#131313; border-color:#0004; }
+  body.native[data-state="recording"] #bar #micBtn { color:white; }
+  body.native[data-state="error"] #bar #micBtn { color:#ef5350; }
 </style>
 </head>
 <body data-theme="edge" data-mode="collapsed" data-state="idle" data-edge="right">
+  <script>if (window.floatingMic?.compact) document.body.classList.add('native');</script>
   <div id="bar" role="button" aria-label="ضبط صدا"
        title="میکروفون شناور — کلیک: ضبط/توقف (متن زنده تایپ می‌شود)، بکشید: جابه‌جایی، راست‌کلیک: منو (Ctrl+Shift+Space یا F9)">
     <span id="dot" aria-hidden="true"></span>
     <span id="tabBars" aria-hidden="true"><i></i><i></i><i></i></span>
     <span id="logo" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="rgba(255,255,255,.5)" stroke-width="1.6"/><rect x="13" y="20" width="4.4" height="8" rx="2.2" fill="#fff" opacity=".6"/><rect x="20" y="15" width="4.4" height="18" rx="2.2" fill="#fff"/><rect x="27" y="18.5" width="4.4" height="11" rx="2.2" fill="#fff" opacity=".85"/><circle cx="38.5" cy="10.5" r="5" fill="#e5484d" stroke="#161617" stroke-width="2"/></svg></span>
     <button id="micBtn" tabindex="-1" aria-hidden="true">
-      <svg class="micGlyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3" fill="currentColor" stroke="none"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/></svg>
+      <svg class="micGlyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M8.5,6 V11 M12,3 V12.5 M15.5,6 V11 M4.5,10 A7.5,7.5 0,0 0,19.5 10 M12,17.5 V21"/></svg>
       <svg class="stopGlyph" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>
       <svg class="checkGlyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5"/></svg>
     </button>
@@ -312,6 +327,7 @@
   <script src="live-diff.js"></script>
   <script src="audio-pipeline.js"></script>
   <script src="live-typing.js"></script>
+  <script src="speech-text.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

@@ -46,6 +46,26 @@
 
 const api = window.floatingMic;
 const bar = document.getElementById('bar');
+const mic = document.getElementById('micBtn');
+const compact = !!api.compact;
+let preferences = {}, speech = {}, candidate = '', since = 0, lastVoice = 0;
+let switchingMessage = false;
+function cleanSpeech(text) {
+  const clean = window.SpeechText.strip(text, speech.autoStop ? speech.stopCommand : '');
+  return speech.elongated ? window.SpeechText.elongated(clean) : clean;
+}
+function checkCommand() {
+  if (!speech.autoStop || state !== 'recording') return;
+  const raw=liveText();
+  const next=window.SpeechText.strip(raw,speech.stopCommand)!==raw ? raw : '';
+  if (candidate!==next) { candidate=next; since=performance.now(); }
+}
+if (compact) {
+  bar.removeAttribute('title');
+  bar.removeAttribute('role');
+  mic.removeAttribute('aria-hidden');
+  mic.tabIndex = 0;
+}
 const statusEl = document.getElementById('status');
 const timerEl = document.getElementById('timer');
 const themeBtn = document.getElementById('themeBtn');
@@ -75,6 +95,7 @@ const modelFile = (lang) => (lang === 'en' ? 'en.tzf' : 'fa.tzf');
 // for that transition and always clears itself.
 let collapseTimer = null;
 function syncMode() {
+  if (compact) return;
   let mode;
   if (state === 'recording') mode = 'recording';
   else if (state === 'transcribing') mode = 'busy';
@@ -86,8 +107,8 @@ function syncMode() {
     clearTimeout(collapseTimer);
     collapseTimer = setTimeout(() => {
       collapseTimer = null;
-      document.body.classList.remove('collapsing');
       syncMode();
+      document.body.classList.remove('collapsing');
     }, 170);
     return;
   }
@@ -127,7 +148,8 @@ function applyLanguage(langs) {
   themeBtn.setAttribute('aria-label', t('themeToggle'));
   applyInsertMode(insertMode); // relabel the mode chip in the new language
   bar.setAttribute('aria-label', t('recordLabel'));
-  if (!customTitle) bar.title = t('barTitle');
+  mic.setAttribute('aria-label', t('recordLabel'));
+  if (!compact && !customTitle) bar.title = t('barTitle');
   // Warm model for the other language is useless weight: drop it (a
   // recording in progress keeps its snapshot; it unloads when done).
   if (typeof onModelLangChanged === 'function') onModelLangChanged();
@@ -407,6 +429,7 @@ const liveCoalescer = window.LiveTyping.createCoalescer({
 });
 
 function resetLive() {
+  candidate = ''; lastVoice = 0;
   committedWords = [];
   partialWords = [];
   liveTypedText = '';
@@ -430,7 +453,7 @@ function liveText() { // full text incl. held tail (final / fallback)
 function publishLive(flush) {
   const display = stableTracker.observe(
     committedWords, partialWords, Date.now(), !!flush);
-  liveTargetText = wordsText(display);
+  liveTargetText = cleanSpeech(wordsText(display));
   if (heldTimer !== null) { clearTimeout(heldTimer); heldTimer = null; }
   if (flush) {
     liveCoalescer.flush(liveTargetText);
@@ -449,6 +472,7 @@ function publishLive(flush) {
 }
 
 function applyEvents(events) {
+  if (switchingMessage) return;
   let sawCommit = false;
   (events || []).forEach((e) => {
     if (e.type === 'commit') {
@@ -465,7 +489,7 @@ function applyEvents(events) {
     // 'eou' is informational only; our VAD endpoint flushes the tail.
   });
   if (sawCommit) stableTracker.partialReset();
-  if (state === 'recording') publishLive(false);
+  if (state === 'recording') { checkCommand(); publishLive(false); }
 }
 
 // VAD endpoint (speaker paused): show the held tail now, no interval wait.
@@ -498,7 +522,7 @@ let timerId = null;
 let flushWaiter = null;    // resolves when the worklet flush block lands
 let capturing = false;     // true from start until stopCapture (incl. flush)
 let sessionReady = false;  // live session accepting audio for THIS recording
-const MAX_SECONDS = 180;
+const MAX_SECONDS = 300;
 // Whole-recording PCM (16 kHz) for the final-only fallback: one growable
 // buffer, appended per block — no per-chunk array churn.
 let wholeBuf = new Float32Array(16000 * 30);
@@ -545,6 +569,9 @@ function onCaptureBlock(data, rms) {
   micLevelTarget = Math.min(1, Math.sqrt(rms) * 1.7);
   const dtMs = data.length * 1000 / captureRate;
   const events = vad.push(rms, dtMs);
+  const now = performance.now();
+  if (rms >= 0.012) lastVoice = now;
+  if (candidate && !window.SpeechText.remaining(now-since,now-lastVoice)) stopAndTranscribe();
   if (events.includes('endpoint')) onVadEndpoint();
   const pcm16k = resampler.process(data);
   if (pcm16k.length) {
@@ -581,6 +608,7 @@ async function startRecording() {
   cancelPrewarm();
   cancelWarmUnload();
   recordingLang = modelLang;
+  speech = {...preferences};
   capturing = true;
   sessionReady = false;
   streaming = false;
@@ -746,7 +774,7 @@ async function stopAndTranscribe() {
     // ؟), then domain English terms (Persian model), then conservative
     // sentence tone (explicit marks win).
     let processed = window.PunctuationCommands.applyPunctuationCommands(
-      window.EmojiCommands.applyEmojiCommands(String(rawText || '').trim()));
+      window.EmojiCommands.applyEmojiCommands(cleanSpeech(String(rawText || '').trim())));
     if (recordingLang === 'fa' && window.EnglishTerms && englishTermsEnabled) {
       processed = window.EnglishTerms.applyEnglishTerms(processed, englishTermsCustom);
     }
@@ -784,16 +812,55 @@ async function stopAndTranscribe() {
   }
 }
 
-function toggle() {
+let starting = false;
+async function toggle() {
+  if (starting) return;
   if (state === 'recording') stopAndTranscribe();
-  else if (state !== 'transcribing') startRecording();
+  else if (state !== 'transcribing') {
+    starting = true;
+    try { await startRecording(); } finally { starting = false; }
+  }
 }
 
-// ---- bar: click = toggle, drag = move (snaps to edge), right-click = menu --
+// Keep pointer capture on the microphone so an ordinary click still reaches it.
+let suppressClick = false;
+if (compact) {
+  let press = null;
+  mic.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    suppressClick = false;
+    mic.setPointerCapture(e.pointerId);
+    press = {id:e.pointerId, x:e.screenX, y:e.screenY,
+      offset:[e.clientX/innerWidth-.5, e.clientY/innerHeight-.5]};
+  });
+  mic.addEventListener('pointermove', e => {
+    if (press?.id !== e.pointerId || !(e.buttons & 1)) return;
+    if (!suppressClick && Math.hypot(e.screenX-press.x,e.screenY-press.y)<5) return;
+    if (press.lastX===e.screenX && press.lastY===e.screenY) return;
+    press.lastX=e.screenX;
+    press.lastY=e.screenY;
+    suppressClick = true;
+    mic.style.cursor = 'grabbing';
+    api.dragMove(press.offset);
+  });
+  function release(e) {
+    if (press?.id !== e.pointerId) return;
+    if (e.type==='pointerup' && Math.hypot(e.screenX-press.x,e.screenY-press.y)>=5) suppressClick=true;
+    if (suppressClick) api.dragEnd(press.offset);
+    press = null;
+    mic.style.cursor = '';
+  }
+  for (const event of ['pointerup','pointercancel','lostpointercapture']) mic.addEventListener(event,release);
+}
 
 let drag = null;
+mic.addEventListener('click', ev => {
+  ev.stopPropagation();
+  if (suppressClick) { suppressClick = false; return; }
+  if (ev.button === 0) toggle();
+});
 bar.addEventListener('pointerdown', (ev) => {
-  if (ev.button !== 0 || ev.target.closest('#themeBtn, #langBtn, #modeBtn')) return;
+  if (compact || ev.button !== 0 || ev.target.closest('button')) return;
   drag = { x: ev.screenX, y: ev.screenY, moved: false };
   bar.setPointerCapture(ev.pointerId);
 });
@@ -808,11 +875,12 @@ bar.addEventListener('pointermove', (ev) => {
   api.moveBy(dx, dy);
 });
 bar.addEventListener('pointerup', () => {
+  if (!drag) return;
   const wasDrag = drag && drag.moved;
   drag = null;
   if (wasDrag) api.dragEnd(); // snap to nearest edge + persist
-  else toggle();
 });
+bar.addEventListener('pointercancel', () => { drag = null; });
 bar.addEventListener('contextmenu', (ev) => {
   ev.preventDefault();
   api.showMenu(); // theme radio items live here (and in the tray menu)
@@ -838,17 +906,49 @@ modeBtn.addEventListener('click', (ev) => {
 // ---- init: settings only — no model, no timers, no animation at idle -------
 
 api.onToggle(toggle);
+api.onVisibility?.((visible) => {
+  if (visible) void mic.offsetWidth;
+  document.body.classList.toggle('mic-visible',visible);
+});
+api.onCancel?.(async () => {
+  if (state !== 'recording') return;
+  setState('transcribing','transcribing');
+  stopCapture();
+  sessionActive = sessionReady = false;
+  wholeLen = 0;
+  audioRing.clear();
+  try { await clearProvisional(); }
+  finally { resetLive(); setState('idle'); scheduleWarmUnload(); }
+});
+api.onNextMessage?.(async () => {
+  if (!speech.continuous || state !== 'recording' || switchingMessage) return;
+  switchingMessage = true;
+  sessionActive = sessionReady = false;
+  resetLive();
+  wholeLen = 0;
+  audioRing.clear();
+  vad.reset();
+  startedAt = Date.now();
+  try {
+    await api.nextMessage();
+    if (state === 'recording') sessionReady = await beginSession(recordingLang);
+  } finally { switchingMessage = false; }
+});
 api.onTheme((theme) => { document.body.dataset.theme = theme; syncMode(); });
 api.onEdge((edge) => { document.body.dataset.edge = edge; });
 api.onLanguage((langs) => applyLanguage(langs));
 api.onInsertMode((mode) => applyInsertMode(mode));
 if (api.onSettingsUpdated) {
   api.onSettingsUpdated((s) => {
+    preferences = {...preferences,...s};
+    if (compact) document.documentElement.style.setProperty('--mic-opacity', (s.opacity ?? 95) / 100);
     if (typeof s.englishTerms === 'boolean') englishTermsEnabled = s.englishTerms;
     if (typeof s.englishTermsCustom === 'string') englishTermsCustom = s.englishTermsCustom;
   });
 }
 api.getSettings().then((settings) => {
+  preferences = settings;
+  if (compact) document.documentElement.style.setProperty('--mic-opacity', (settings.opacity ?? 95) / 100);
   document.body.dataset.theme = settings.theme;
   document.body.dataset.edge = settings.edge;
   insertMode = settings.insertMode === 'insert' ? 'insert' : 'replace';

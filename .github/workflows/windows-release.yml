@@ -1,72 +1,54 @@
 name: Windows release asset
-
-# Builds the Windows zip from windows/ source plus the official Electron
-# runtime and TinyASR models, then uploads it to a GitHub release.
-# Models/engine are hash-verified against docs/MODELS.md before packaging.
-
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to upload the Windows zip to
-        required: true
-        default: v3.0
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/windows-release.yml
+        description: Existing release tag matching windows/native/Cargo.toml (empty builds only)
+        required: false
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   windows-zip:
-    runs-on: ubuntu-latest
-    env:
-      TAG: ${{ inputs.tag || 'v3.0' }}
-      ELECTRON_VERSION: v34.5.8
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Download Electron runtime (win32-x64)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test and compile Windows x64
         run: |
-          curl -sfL -o electron.zip \
-            "https://github.com/electron/electron/releases/download/${ELECTRON_VERSION}/electron-${ELECTRON_VERSION}-win32-x64.zip"
-          mkdir -p FloatingMic
-          unzip -q electron.zip -d FloatingMic
-          mv FloatingMic/electron.exe FloatingMic/FloatingMic.exe
-
-      - name: Download TinyASR models and engine (hash-verified)
+          node --test windows/test/*.test.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --release --locked --manifest-path windows/native/Cargo.toml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --release --locked --manifest-path windows/native/Cargo.toml
+      - name: Fetch speech assets (verified by package.py)
+        shell: bash
+        working-directory: android/assets
         run: |
           set -euo pipefail
-          mkdir -p FloatingMic/resources/app/model
-          cd FloatingMic/resources/app/model
           HF=https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models
-          curl -sfL "$HF/fa.tzf.gz" | gunzip > fa.tzf
-          curl -sfL "$HF/en-ru-uk.tzf.gz" | gunzip > en.tzf
-          curl -sfL "$HF/silero_vad.onnx.gz" | gunzip > silero_vad.onnx
+          curl -fsSL "$HF/fa.tzf.gz" | gunzip > fa.tzf
+          curl -fsSL "$HF/en-ru-uk.tzf.gz" -o en.tzf.gz
+          curl -fsSL "$HF/silero_vad.onnx.gz" | gunzip > silero_vad.onnx
           RAW=https://raw.githubusercontent.com/dkaraush/tinyasr/HEAD/web
-          curl -sfL -O "$RAW/tinyasr.wasm"
-          curl -sfL -O "$RAW/tinyasr-relaxed.wasm"
-          sha256sum -c <<'EOF'
-          a80a02ad9ebf8d07b44ab748f7117a76406dab060b4db24d919095e4aab18d8e  fa.tzf
-          78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69  en.tzf
-          f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31  silero_vad.onnx
-          feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7  tinyasr.wasm
-          02f5b68c069a71596817992adfdfeb1657e979b39fdb9463c48ecbef7acf1e1d  tinyasr-relaxed.wasm
-          EOF
-
-      - name: Assemble app and zip
-        run: |
-          set -euo pipefail
-          cp -r windows/. FloatingMic/resources/app/
-          rm -rf FloatingMic/resources/app/test
-          cp docs/WINDOWS.md FloatingMic/README-WINDOWS.md
-          zip -qr FloatingMic-Windows.zip FloatingMic
-          ls -lh FloatingMic-Windows.zip
-          sha256sum FloatingMic-Windows.zip
-
-      - name: Upload to release
+          curl -fsSL -O "$RAW/tinyasr.wasm"
+          curl -fsSL -O "$RAW/tinyasr-relaxed.wasm"
+      - run: python windows/native/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FloatingMic-Windows
+          path: dist/FloatingMic-Windows.zip
+          compression-level: 0
+      - name: Upload to requested release
+        if: inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" FloatingMic-Windows.zip --clobber
+          TAG: ${{ inputs.tag }}
+        run: |
+          $version=(cargo metadata --no-deps --format-version 1 --manifest-path windows/native/Cargo.toml | ConvertFrom-Json).packages[0].version
+          if ($env:TAG -notmatch '^v\d+\.\d+(\.\d+)?$' -or ($env:TAG -ne "v$version" -and "$env:TAG.0" -ne "v$version")) { throw 'Release tag mismatch' }
+          gh release upload "$env:TAG" dist/FloatingMic-Windows.zip --clobber

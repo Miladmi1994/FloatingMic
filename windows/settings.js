@@ -16,24 +16,45 @@
     document.documentElement.lang = fa ? 'fa' : 'en';
     document.documentElement.dir = fa ? 'rtl' : 'ltr';
     $('appTitle').textContent = fa ? 'میکروفون شناور' : 'FloatingMic';
-    $('appSub').textContent = fa
-      ? 'نسخهٔ دسکتاپ — بستن پنجره برنامه را به System Tray می‌برد'
-      : 'Desktop edition — closing this window minimizes to System Tray';
+    document.title = $('appTitle').textContent;
+    $('appSub').textContent = fa ? 'آفلاین' : 'Offline';
+    $('homeTab').textContent = fa ? 'خانه' : 'Home';
+    $('speechTab').textContent = fa ? 'گفتار' : 'Dictation';
+    $('settingsTab').textContent = fa ? 'تنظیمات' : 'Settings';
+    $('helpTitle').textContent = fa ? 'راهنما' : 'Help';
+    $('help').textContent = fa ? 'داخل کادر متن کلیک کن. برای شروع و پایان ضبط روی میکروفون بزن یا از میانبرهای بخش تنظیمات استفاده کن. برای درج نشانه‌ها بگو «علامت سؤال» یا «خط جدید». با بستن پنجره، برنامه کنار ساعت ویندوز می‌ماند.' : 'Focus a text field. Use the microphone or a shortcut from Settings to start and stop. Say “question mark” or “new line” for punctuation. Closing this window leaves the app in the system tray.';
+    const labels = {
+      dragHint:['میکروفون گوشهٔ بالا سمت چپ کادر فعال می‌آید. اگر آن را جابه‌جا کنی، فاصله‌اش از همین گوشه در کادرهای دیگر هم حفظ می‌شود.','The microphone follows the upper-left corner of the focused field. Drag to adjust its offset for all fields.'],
+      resetPosition:['بازگشت به حالت پیش‌فرض','Restore the default position'],
+      continuousLabel:['تایپ پیوسته','Continuous typing'],
+      continuousHint:['پس از ارسال یا پاک کردن متن، در همان کادر ادامه بده. هر پیام تا ۵ دقیقه.','Keep speaking after sending or clearing the same field. Up to 5 minutes per message.'],
+      autoStopLabel:['توقف با فرمان صوتی','Stop by voice command'],
+      autoStopHint:['فرمان را در پایان جمله بگو و کمی مکث کن. فرمان در متن نهایی نمی‌آید.','Say the command last and pause. The command is removed from the transcript.'],
+      commandLabel:['فرمان توقف','Stop command'],
+      elongatedLabel:['اصلاح کلمه‌های کشیده','Fix stretched words'],
+      elongatedHint:['مثلاً «سلاااام» به «سلام» تبدیل می‌شود.','For example, “helloooo” becomes “hello”.'],
+      copyClipboardLabel:['کپی در کلیپ‌بورد','Copy to clipboard'],
+      copyClipboardHint:['پس از درج، متن نهایی را هم کپی کن.','Also copy the final text after insertion.'],
+      keyTitle:['میانبرهای شروع و توقف ضبط','Recording shortcuts'],
+      keyHint:['روی میانبر بزن و کلید دلخواه را فشار بده. از F1 تا F24 یا ترکیب با Ctrl یا Alt استفاده کن. برای انصراف Esc بزن.','Click a shortcut, then press F1–F24 or a combination with Ctrl or Alt. Esc cancels.'],
+      resetKeys:['بازگشت به پیش‌فرض','Restore defaults'],
+      keyError:['میانبر تکراری، نامعتبر یا در اختیار برنامهٔ دیگری است.','Shortcut is invalid, duplicated or already in use.']
+    };
+    for (const [id, pair] of Object.entries(labels)) $(id).textContent = pair[fa ? 0 : 1];
     $('secLang').textContent = fa ? 'زبان' : 'Language';
     $('lblUiLang').textContent = fa ? 'زبان برنامه' : 'App language';
-    $('lblModelLang').textContent = fa ? 'زبان گفتار (مدل)' : 'Dictation language';
+    $('lblModelLang').textContent = fa ? 'زبان گفتار' : 'Dictation language';
     $('secStyle').textContent = fa ? 'دکمهٔ شناور' : 'Floating button';
-    $('lblTheme').textContent = fa ? 'ظاهر دکمه' : 'Button style';
-    $('optEdge').textContent = fa ? 'زبانهٔ لبهٔ صفحه' : 'Edge tab';
-    $('optIsland').textContent = fa ? 'جزیرهٔ پویا' : 'Dynamic island';
-    $('lblEdge').textContent = fa ? 'سمت صفحه' : 'Screen side';
-    $('optRight').textContent = fa ? 'راست' : 'Right';
-    $('optLeft').textContent = fa ? 'چپ' : 'Left';
+    $('dark').textContent = fa ? 'تیره' : 'Dark';
+    $('light').textContent = fa ? 'روشن' : 'Light';
+    $('advanced').textContent = fa ? 'اندازه، موقعیت و شفافیت' : 'Size, position & opacity';
+    $('sizeLabel').textContent = fa ? 'اندازهٔ دکمه' : 'Button size';
+    $('opacityLabel').textContent = fa ? 'شفافیت' : 'Opacity';
     $('lblOnlyText').textContent = fa ? 'نمایش فقط در کادر متن' : 'Show only in text fields';
     $('subOnlyText').textContent = fa
       ? 'آیکون شناور فقط هنگام کلیک روی باکس تایپ ظاهر می‌شود'
       : 'Show the floating button only when a text input is focused';
-    $('secDict').textContent = fa ? 'گفتار و درج متن' : 'Dictation & insertion';
+    $('secDict').textContent = fa ? 'درج متن' : 'Text insertion';
     $('lblInsertMode').textContent = fa ? 'حالت درج متن' : 'Insertion mode';
     $('optReplace').textContent = fa ? 'جایگزینی تا پایان' : 'Replace to end';
     $('optInsert').textContent = fa ? 'درج بین متن' : 'Insert in place';
@@ -64,18 +85,75 @@
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   }
 
+  let enabled = true, dirty = false, shortcuts = [], listening = null;
+  const speechOptions = ['continuous','autoStop','elongated','copyClipboard'];
+  function showKeys() {
+    const fa = currentLang === 'fa';
+    const names = shortcuts.map(k => k.replace(/(Key|Digit)(?=[A-Z0-9]$)/,'').replaceAll('+',' + '));
+    names.forEach((name,i) => {
+      $('key'+i).textContent = listening===i ? (fa?'کلیدها را فشار بده…':'Press keys…') : name || (fa?'تعیین میانبر':'Set shortcut');
+      $('key'+i).classList.toggle('listening',listening===i);
+      $('clear'+i).disabled = !name;
+      $('clear'+i).setAttribute('aria-label',(fa?'حذف میانبر ':'Remove shortcut ')+(i+1));
+    });
+    $('footer').textContent = [...names.filter(Boolean),'TinyASR Offline'].join('  •  ');
+  }
+  function capture(index) {
+    listening=index;
+    api.captureShortcut?.(index!==null);
+    showKeys();
+  }
+  async function saveKeys(next) {
+    capture(null);
+    try {render(await api.updateSettings({shortcuts:next}));}
+    catch { $('keyError').hidden=false; $('keyError').textContent = (currentLang==='fa'?'این میانبر ثبت نشد؛ تنظیمات قبلی حفظ شد: ':'Registration failed; previous keys kept: ') + next.filter((v,i)=>v && v!==shortcuts[i]).join(' / '); }
+  }
+  for (const i of [0,1]) {
+    $('key'+i).onclick = () => { $('keyError').hidden=true; capture(i); };
+    $('key'+i).onblur = () => { if (listening===i) capture(null); };
+    $('clear'+i).onclick = () => saveKeys(shortcuts.map((v,j)=>j===i?'':v));
+  }
+  window.addEventListener('blur',()=>{if(listening!==null)capture(null);});
+  $('resetKeys').onclick=()=>saveKeys(['F9','Ctrl+Shift+Space']);
+  document.addEventListener('keydown', e => {
+    if(listening===null)return;
+    e.preventDefault(); e.stopPropagation();
+    if(e.code==='Escape') return capture(null);
+    if(e.repeat || /^(Control|Shift|Alt|Meta)/.test(e.code))return;
+    if(e.metaKey || (!(e.ctrlKey||e.altKey) && !/^F\d+$/.test(e.code))) { $('keyError').hidden=false; return; }
+    const value=[e.ctrlKey&&'Ctrl',e.altKey&&'Alt',e.shiftKey&&'Shift',e.code].filter(Boolean).join('+');
+    saveKeys(shortcuts.map((v,i)=>i===listening?value:v));
+  },true);
   function render(s) {
     currentLang = s.uiLang || 'fa';
     if (s.appVersion) currentVersion = s.appVersion;
     applyUiLang(currentLang);
+    const fa = currentLang === 'fa';
+    enabled = s.enabled !== false;
+    $('hero').classList.toggle('on', enabled);
+    $('ready').textContent = enabled ? (fa ? 'آمادهٔ گفتار' : 'Ready to dictate') : (fa ? 'تایپ صوتی' : 'Voice typing');
+    $('hint').textContent = enabled ? (fa ? 'برای ضبط، روی میکروفون کنار کادر متن بزن' : 'Tap the microphone beside the text field') : (fa ? 'تبدیل گفتار به متن، روی همین دستگاه' : 'On-device speech to text');
+    $('enabled').textContent = enabled ? (fa ? 'توقف دکمهٔ شناور' : 'Stop floating button') : (fa ? 'شروع دکمهٔ شناور' : 'Start floating button');
+    $('enabled').setAttribute('aria-pressed', String(enabled));
+    $('micSize').value = s.micSize ?? 34;
+    $('opacity').value = s.opacity ?? 95;
+    $('resetPosition').hidden = !s.fieldOffset && !s.fallbackPosition;
+    for (const key of speechOptions) $(key).checked = s[key]!==false;
+    $('commandRow').hidden = !s.autoStop;
+    if(document.activeElement!==$('stopCommand')) $('stopCommand').value = s.stopCommand || 'تمام';
+    shortcuts=s.shortcuts || ['F9','Ctrl+Shift+Space'];
+    const conflicts = s.shortcutConflict || [];
+    $('keyError').hidden=!conflicts.length;
+    if (conflicts.length) $('keyError').textContent += ' '+conflicts.join(' / ');
+    showKeys();
+    if (!pendingUpdate && !$('btnCheckUpdate').disabled) $('lblUpdateStatus').textContent = fa ? 'بررسی نسخهٔ جدید در گیت‌هاب' : 'Check GitHub for a new version';
     setSeg('segUiLang', s.uiLang);
     setSeg('segModelLang', s.modelLang);
     setSeg('segTheme', s.theme);
-    setSeg('segEdge', s.edge);
     setSeg('segInsertMode', s.insertMode);
     $('chkOnlyText').checked = !!s.onlyInTextField;
     $('chkEnTerms').checked = s.englishTerms !== false;
-$('txtGlossary').value = s.englishTermsCustom || '';
+    if (!dirty) $('txtGlossary').value = s.englishTermsCustom || '';
     $('customGlossaryRow').style.display = s.englishTerms !== false ? '' : 'none';
   }
 
@@ -90,8 +168,26 @@ $('txtGlossary').value = s.englishTermsCustom || '';
   wireSeg('segUiLang', 'uiLang');
   wireSeg('segModelLang', 'modelLang');
   wireSeg('segTheme', 'theme');
-  wireSeg('segEdge', 'edge');
+  $('resetPosition').onclick = () => api.updateSettings({fieldOffset:null,fallbackPosition:null}).then(render);
   wireSeg('segInsertMode', 'insertMode');
+  const scroll = document.querySelector('main');
+  const positions = {};
+  for (const tab of document.querySelectorAll('nav button')) {
+    tab.onclick = () => {
+      const old = document.querySelector('section:not([hidden])');
+      positions[old.id] = scroll.scrollTop;
+      old.hidden = true;
+      $(tab.dataset.page).hidden = false;
+      scroll.scrollTop = positions[tab.dataset.page] || 0;
+      for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed', String(b === tab));
+    };
+  }
+  $('enabled').onclick = () => api.updateSettings({enabled: !enabled}).then(render);
+  for (const k of ['micSize', 'opacity']) $(k).onchange = () => api.updateSettings({[k]: Number($(k).value)}).then(render);
+  for (const k of speechOptions) $(k).onchange = () => api.updateSettings({[k]: $(k).checked}).then(render);
+  $('stopCommand').onchange = () => api.updateSettings({stopCommand:$('stopCommand').value.trim() || 'تمام'}).then(render);
+  $('stopCommand').onkeydown = e => {if(e.key==='Enter') e.target.blur();};
+  $('txtGlossary').oninput = () => {dirty = true;};
 
   $('chkOnlyText').addEventListener('change', (e) => {
     api.updateSettings({ onlyInTextField: e.target.checked }).then(render);
@@ -100,6 +196,7 @@ $('chkEnTerms').addEventListener('change', (e) => {
     api.updateSettings({ englishTerms: e.target.checked }).then(render);
   });
   $('btnSaveGlossary').addEventListener('click', () => {
+    dirty = false;
     api.updateSettings({ englishTermsCustom: $('txtGlossary').value }).then(render);
   });
 
@@ -187,6 +284,7 @@ $('lblUpdateStatus').textContent = (fa ? 'خطا در نصب: ' : 'Install faile
     }
   });
 
+  api.onSettingsUpdated(render);
   const initial = await api.getSettings();
   render(initial);
 })();

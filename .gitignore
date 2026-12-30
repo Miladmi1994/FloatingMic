@@ -21,6 +21,7 @@ windows/model/
 # --- Build outputs ---
 android/build/
 windows/build/
+windows/native/target/
 build/
 dist/
 *.apk

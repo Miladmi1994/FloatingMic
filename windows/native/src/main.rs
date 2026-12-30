@@ -1,0 +1,825 @@
+#![windows_subsystem = "windows"]
+mod typing;
+mod update;
+use global_hotkey::{
+    hotkey::{HotKey, Modifiers},
+    GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
+};
+use serde_json::{json, Value};
+use std::{fs, path::PathBuf};
+use tao::{
+    dpi::{LogicalSize, PhysicalPosition},
+    event::{Event as Tao, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    platform::windows::{WindowBuilderExtWindows, WindowExtWindows},
+    window::{Icon, Window, WindowBuilder},
+};
+use tray_icon::{
+    menu::{Menu, MenuEvent, MenuItem},
+    MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
+};
+use typing::Job;
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2_3, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY,
+};
+use windows::{
+    core::{w, Interface, HSTRING},
+    Win32::{
+        Foundation::{HWND, POINT, RECT},
+        Graphics::{Dwm::*, Gdi::*},
+        UI::WindowsAndMessaging::*,
+    },
+};
+use wry::{
+    PermissionKind, PermissionResponse, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+    WebViewExtWindows,
+};
+
+type Proxy = EventLoopProxy<Event>;
+#[derive(Debug)]
+enum Event {
+    Request(bool, Value),
+    Reply(bool, Value),
+    Focus(Option<RECT>),
+    Action(String),
+    OverlayLoaded,
+    FinishHide(u64),
+    Exit,
+}
+const ICON: &[u8] = include_bytes!("../app.rgba");
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("APPDATA").unwrap()).join("FloatingMic")
+}
+fn defaults() -> Value {
+    json!({"uiLang":"fa","modelLang":"fa","theme":"edge","edge":"right","enabled":true,"micSize":34,"opacity":95,"onlyInTextField":true,"englishTerms":true,"englishTermsCustom":"","insertMode":"replace","appVersion":env!("CARGO_PKG_VERSION"),
+        "shortcuts":["F9","Ctrl+Shift+Space"],"continuous":true,"autoStop":true,"stopCommand":"تمام","elongated":true,"copyClipboard":true,"vertical":50})
+}
+fn shortcut(text: &str) -> Option<HotKey> {
+    let k = text.parse::<HotKey>().ok()?;
+    let function = k
+        .key
+        .to_string()
+        .strip_prefix('F')
+        .and_then(|v| v.parse::<u8>().ok())
+        .is_some_and(|v| (1..=24).contains(&v));
+    (function || k.mods.intersects(Modifiers::CONTROL | Modifiers::ALT)).then_some(k)
+}
+fn shortcuts(v: &Value) -> Option<Vec<HotKey>> {
+    let list = v.as_array()?;
+    if list.len() != 2 {
+        return None;
+    }
+    let mut result = Vec::new();
+    for item in list {
+        let text = item.as_str()?;
+        if text.is_empty() {
+            continue;
+        }
+        let key = shortcut(text)?;
+        if result.contains(&key) {
+            return None;
+        }
+        result.push(key);
+    }
+    Some(result)
+}
+fn conflicts(s: &Value, registered: &[HotKey]) -> Value {
+    json!(s["shortcuts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|name| shortcut(name.as_str().unwrap()).is_some_and(|k| !registered.contains(&k)))
+        .collect::<Vec<_>>())
+}
+fn rebind(
+    keys: &GlobalHotKeyManager,
+    current: &mut Vec<HotKey>,
+    next: Vec<HotKey>,
+    old: &Value,
+    requested: &Value,
+) -> bool {
+    let mut added = Vec::new();
+    for &key in next.iter().filter(|k| !current.contains(k)) {
+        if keys.register(key).is_err() {
+            if requested
+                .as_array()
+                .unwrap()
+                .iter()
+                .enumerate()
+                .any(|(i, name)| old[i] == *name && shortcut(name.as_str().unwrap()) == Some(key))
+            {
+                continue;
+            }
+            for k in added {
+                let _ = keys.unregister(k);
+            }
+            return false;
+        }
+        added.push(key);
+    }
+    for &k in current.iter().filter(|k| !next.contains(k)) {
+        let _ = keys.unregister(k);
+    }
+    current.retain(|k| next.contains(k));
+    current.extend(added);
+    true
+}
+fn patch(s: &mut Value, d: &Value) {
+    for key in ["fieldOffset", "fallbackPosition"] {
+        if let Some(v) = d.get(key) {
+            if v.is_null() || pinned(v).is_some() {
+                s[key] = v.clone();
+            }
+        }
+    }
+    for (k, a, b) in [
+        ("uiLang", "fa", "en"),
+        ("modelLang", "fa", "en"),
+        ("theme", "edge", "island"),
+        ("edge", "right", "left"),
+        ("insertMode", "replace", "insert"),
+    ] {
+        if d[k] == a || d[k] == b {
+            s[k] = d[k].clone()
+        }
+    }
+    for k in [
+        "onlyInTextField",
+        "englishTerms",
+        "enabled",
+        "continuous",
+        "autoStop",
+        "elongated",
+        "copyClipboard",
+    ] {
+        if d[k].is_boolean() {
+            s[k] = d[k].clone()
+        }
+    }
+    if d["englishTermsCustom"].is_string() {
+        s["englishTermsCustom"] = d["englishTermsCustom"].clone()
+    }
+    if shortcuts(&d["shortcuts"]).is_some() {
+        s["shortcuts"] = d["shortcuts"].clone();
+    }
+    if let Some(command) = d["stopCommand"].as_str() {
+        let cmd = command.trim();
+        if cmd.chars().count() <= 40 && cmd.chars().any(char::is_alphanumeric) {
+            s["stopCommand"] = json!(cmd);
+        }
+    }
+    for (key, min, max) in [
+        ("micSize", 28, 48),
+        ("opacity", 20, 100),
+        ("vertical", 0, 100),
+    ] {
+        if let Some(v) = d[key].as_u64() {
+            s[key] = json!(v.clamp(min, max));
+        }
+    }
+}
+fn view(window: &Window, settings: bool, proxy: Proxy) -> wry::Result<WebView> {
+    let page = if settings {
+        "settings.html"
+    } else {
+        "renderer.html"
+    };
+    let url = format!("https://floatingmic.local/{page}");
+    let allowed = url.clone();
+    let view = WebViewBuilder::new()
+        .with_transparent(!settings)
+        .with_focused(false)
+        .with_browser_accelerator_keys(false)
+        .with_navigation_handler(move |u| u == allowed)
+        .with_permission_handler(move |kind| {
+            if !settings && matches!(kind, PermissionKind::Microphone) {
+                PermissionResponse::Allow
+            } else {
+                PermissionResponse::Deny
+            }
+        })
+        .with_initialization_script(include_str!("../bridge.js"))
+        .with_on_page_load_handler({
+            let loaded = proxy.clone();
+            move |event, _| {
+                if !settings && matches!(event, wry::PageLoadEvent::Finished) {
+                    let _ = loaded.send_event(Event::OverlayLoaded);
+                }
+            }
+        })
+        .with_ipc_handler(move |req| {
+            if let Ok(msg) = serde_json::from_str(req.body()) {
+                let _ = proxy.send_event(Event::Request(settings, msg));
+            }
+        })
+        .build(window)?;
+    let folder = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("web");
+    let core: ICoreWebView2_3 = view.webview().cast().unwrap();
+    unsafe {
+        core.SetVirtualHostNameToFolderMapping(
+            w!("floatingmic.local"),
+            &HSTRING::from(folder.as_os_str()),
+            COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY,
+        )
+        .unwrap()
+    };
+    view.load_url(&url)?;
+    Ok(view)
+}
+fn emit(view: &WebView, msg: Value) {
+    let _ = view.evaluate_script(&format!("window.fmReceive?.({msg})"));
+}
+fn menu(fa: bool) -> Menu {
+    let m = Menu::new();
+    for (id, en, ir) in [
+        ("toggle", "Start / stop", "شروع / توقف"),
+        ("cancel", "Cancel recording", "لغو ضبط"),
+        ("settings", "Settings", "تنظیمات"),
+        ("copy", "Copy last transcript", "کپی آخرین متن"),
+        ("show", "Show microphone", "نمایش میکروفون"),
+        ("hide", "Hide microphone", "مخفی کردن میکروفون"),
+        ("quit", "Quit", "خروج"),
+    ] {
+        m.append(&MenuItem::with_id(id, if fa { ir } else { en }, true, None))
+            .unwrap();
+    }
+    m
+}
+fn work() -> RECT {
+    let mut rect = RECT::default();
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some((&mut rect as *mut RECT).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+    }
+    rect
+}
+// Default anchor: the upper-left corner of the focused field, matching the
+// mobile overlay. A pinned drag position takes precedence.
+fn corner_center(f: RECT, size: i32) -> POINT {
+    POINT {
+        x: f.left + size * 3 / 34,
+        y: f.top,
+    }
+}
+// WebView transparency alone can leave an opaque frame on Windows. The
+// window region also excludes the invisible corners from mouse hit testing.
+fn configure_popup(win: &Window) -> windows::core::Result<()> {
+    unsafe {
+        let hwnd = HWND(win.hwnd() as _);
+        let disabled = 1i32;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            (&disabled as *const i32).cast(),
+            4,
+        );
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        SetWindowLongW(
+            hwnd,
+            GWL_STYLE,
+            ((style & !WS_OVERLAPPEDWINDOW.0) | WS_POPUP.0) as i32,
+        );
+        SetWindowLongW(
+            hwnd,
+            GWL_EXSTYLE,
+            ((ex & !(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME).0)
+                | WS_EX_TOOLWINDOW.0
+                | WS_EX_NOACTIVATE.0) as i32,
+        );
+        SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
+    }
+}
+
+// Tao's set_visible rewrites WS_CAPTION and WS_SYSMENU on this popup.
+fn show_mic(win: &Window, visible: bool) {
+    unsafe {
+        let _ = ShowWindow(
+            HWND(win.hwnd() as _),
+            if visible { SW_SHOWNOACTIVATE } else { SW_HIDE },
+        );
+    }
+}
+fn clip_mic(win: &Window) {
+    unsafe {
+        let hwnd = HWND(win.hwnd() as _);
+        let mut outer = RECT::default();
+        let mut client = RECT::default();
+        let mut origin = POINT::default();
+        if GetWindowRect(hwnd, &mut outer).is_err()
+            || GetClientRect(hwnd, &mut client).is_err()
+            || !ClientToScreen(hwnd, &mut origin).as_bool()
+        {
+            return;
+        }
+        let x = origin.x - outer.left;
+        let y = origin.y - outer.top;
+        if client.right < 4 || client.bottom < 4 {
+            return;
+        }
+        let region = CreateEllipticRgn(x, y, x + client.right, y + client.bottom);
+        if !region.is_invalid() && SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+        }
+    }
+}
+fn pinned(v: &Value) -> Option<POINT> {
+    let [x, y] = serde_json::from_value::<[i32; 2]>(v.clone()).ok()?;
+    Some(POINT { x, y })
+}
+// Frameless Windows 10/11 windows keep invisible resize borders outside the
+// client area. Convert desired visible-circle coordinates to outer-window
+// coordinates so the drawn microphone lands where the field/drag expects.
+fn client_inset(win: &Window) -> (i32, i32) {
+    unsafe {
+        let hwnd = HWND(win.hwnd() as _);
+        let mut outer = RECT::default();
+        let mut origin = POINT::default();
+        if GetWindowRect(hwnd, &mut outer).is_ok() && ClientToScreen(hwnd, &mut origin).as_bool() {
+            (origin.x - outer.left, origin.y - outer.top)
+        } else {
+            (0, 0)
+        }
+    }
+}
+fn place_at(win: &Window, center: POINT, size: i32) {
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    let r = unsafe {
+        if GetMonitorInfoW(
+            MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST),
+            &mut info,
+        )
+        .as_bool()
+        {
+            info.rcWork
+        } else {
+            work()
+        }
+    };
+    let x = center
+        .x
+        .saturating_sub(size / 2)
+        .clamp(r.left, (r.right - size).max(r.left));
+    let y = center
+        .y
+        .saturating_sub(size / 2)
+        .clamp(r.top, (r.bottom - size).max(r.top));
+    let (dx, dy) = client_inset(win);
+    win.set_outer_position(PhysicalPosition::new(x - dx, y - dy));
+}
+fn field_center(s: &Value, f: RECT, size: i32) -> POINT {
+    let mut center = corner_center(f, size);
+    if let Some(delta) = pinned(&s["fieldOffset"]) {
+        center.x = center.x.saturating_add(delta.x);
+        center.y = center.y.saturating_add(delta.y);
+    }
+    center
+}
+fn save_position(s: &mut Value, field: Option<RECT>, size: i32, point: POINT) {
+    if let Some(f) = field {
+        let origin = corner_center(f, size);
+        s["fieldOffset"] = json!([point.x - origin.x, point.y - origin.y]);
+    } else {
+        s["fallbackPosition"] = json!([point.x, point.y]);
+    }
+}
+fn layout(win: &Window, s: &Value, field: Option<RECT>) {
+    let n = s["micSize"].as_u64().unwrap_or(34) as i32;
+    let size = LogicalSize::new(n, n).to_physical::<i32>(win.scale_factor());
+    if win.inner_size().width != size.width as u32 {
+        win.set_inner_size(size);
+    }
+    let center = if let Some(f) = field {
+        field_center(s, f, size.width)
+    } else if let Some(point) = pinned(&s["fallbackPosition"]) {
+        point
+    } else {
+        let r = work();
+        POINT {
+            x: r.left + (r.right - r.left) * 3 / 4,
+            y: r.top + (r.bottom - r.top) * 3 / 4,
+        }
+    };
+    place_at(win, center, size.width);
+    clip_mic(win);
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    fs::create_dir_all(home())?;
+    let file = home().join("settings.json");
+    let mut s = defaults();
+    if let Ok(data) = fs::read(&file) {
+        if let Ok(v) = serde_json::from_slice(&data) {
+            patch(&mut s, &v)
+        }
+    }
+    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", home().join("WebView2"));
+    let events = EventLoopBuilder::<Event>::with_user_event().build();
+    let proxy = events.create_proxy();
+    let icon = Icon::from_rgba(ICON.to_vec(), 48, 48)?;
+    let bar = WindowBuilder::new()
+        .with_title("FloatingMic")
+        .with_window_icon(Some(icon.clone()))
+        .with_visible(false)
+        .with_focusable(false)
+        .with_focused(false)
+        .with_transparent(true)
+        .with_decorations(false)
+        .with_undecorated_shadow(false)
+        .with_minimizable(false)
+        .with_maximizable(false)
+        .with_closable(false)
+        .with_always_on_top(true)
+        .with_skip_taskbar(true)
+        .with_resizable(false)
+        .build(&events)?;
+    configure_popup(&bar)?;
+    let prefs = WindowBuilder::new()
+        .with_title("FloatingMic")
+        .with_window_icon(Some(icon))
+        .with_inner_size(LogicalSize::new(420, 760))
+        .with_visible(false)
+        .build(&events)?;
+    let mut field = None;
+    layout(&bar, &s, field);
+    let overlay = view(&bar, false, proxy.clone())?;
+    let mut settings = None;
+    let tray = TrayIconBuilder::new()
+        .with_tooltip("FloatingMic")
+        .with_icon(tray_icon::Icon::from_rgba(ICON.to_vec(), 48, 48)?)
+        .with_menu(Box::new(menu(s["uiLang"] == "fa")))
+        .with_menu_on_left_click(false)
+        .build()?;
+    let p = proxy.clone();
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
+        let _ = p.send_event(Event::Action(e.id.0));
+    })));
+    let p = proxy.clone();
+    TrayIconEvent::set_event_handler(Some(move |e| {
+        if matches!(
+            e,
+            TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }
+        ) {
+            let _ = p.send_event(Event::Action("settings".into()));
+        }
+    }));
+    let keys = GlobalHotKeyManager::new()?;
+    let mut registered: Vec<_> = shortcuts(&s["shortcuts"])
+        .unwrap()
+        .into_iter()
+        .filter(|k| keys.register(*k).is_ok())
+        .collect();
+    s["shortcutConflict"] = conflicts(&s, &registered);
+    let mut listening = false;
+    let p = proxy.clone();
+    GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
+        if e.state() == HotKeyState::Pressed {
+            let _ = p.send_event(Event::Action("toggle".into()));
+        }
+    }));
+    let jobs = typing::spawn(proxy.clone(), bar.hwnd(), prefs.hwnd());
+    jobs.send(Job::Watch(s["enabled"] == true)).unwrap();
+    let mut updater = update::Updater::default();
+    if std::env::args().any(|a| a == "--settings") {
+        let _ = proxy.send_event(Event::Action("settings".into()));
+    }
+    let mut active = false;
+    let mut dragging = false;
+    let mut drag_field = None;
+    let mut shown = s["enabled"] == true && s["onlyInTextField"] != true;
+    let mut hide_generation = 0u64;
+    show_mic(&bar, shown);
+    events.run(move |event, _, flow| {
+        *flow = ControlFlow::Wait;
+        let mut changed = false;
+        match event {
+            Tao::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                window_id,
+                ..
+            } => {
+                if window_id == prefs.id() {
+                    listening = false;
+                    prefs.set_visible(false)
+                } else {
+                    s["enabled"] = json!(false);
+                    changed = true;
+                }
+            }
+            Tao::UserEvent(Event::Exit) => {
+                *flow = ControlFlow::Exit;
+                return;
+            }
+            Tao::UserEvent(Event::OverlayLoaded) => {
+                if shown {
+                    emit(&overlay, json!({"event":"Visibility","data":true}));
+                }
+                return;
+            }
+            Tao::UserEvent(Event::FinishHide(gen)) => {
+                if gen == hide_generation && !shown {
+                    show_mic(&bar, false);
+                }
+                return;
+            }
+            Tao::UserEvent(Event::Action(a)) => match a.as_str() {
+                "toggle" if !listening => emit(&overlay, json!({"event":"Toggle"})),
+                "cancel" => emit(&overlay, json!({"event":"Cancel"})),
+                "settings" => {
+                    if settings.is_none() {
+                        settings = view(&prefs, true, proxy.clone()).ok();
+                    }
+                    prefs.set_visible(true);
+                    prefs.set_minimized(false);
+                    prefs.set_focus();
+                }
+                "copy" => {
+                    let _ = jobs.send(Job::Copy);
+                }
+                "show" | "hide" => {
+                    s["enabled"] = json!(a == "show");
+                    changed = true;
+                }
+                "quit" => {
+                    *flow = ControlFlow::Exit;
+                    return;
+                }
+                _ => {}
+            },
+            Tao::UserEvent(Event::Focus(v)) => {
+                field = v;
+                if !active
+                    && !dragging
+                    && s["enabled"] == true
+                    && (field.is_some() || s["onlyInTextField"] != true)
+                {
+                    layout(&bar, &s, field)
+                }
+            }
+            Tao::WindowEvent {
+                window_id,
+                event: WindowEvent::Resized(_),
+                ..
+            } if window_id == bar.id() => {
+                clip_mic(&bar);
+                return;
+            }
+            Tao::WindowEvent {
+                window_id,
+                event: WindowEvent::Focused(false),
+                ..
+            } if window_id == prefs.id() => {
+                listening = false;
+                return;
+            }
+            Tao::WindowEvent {
+                window_id,
+                event: WindowEvent::ScaleFactorChanged { .. },
+                ..
+            } if window_id == bar.id() => layout(&bar, &s, field),
+            Tao::UserEvent(Event::Reply(is_settings, msg)) => {
+                if let Some(v) = if is_settings {
+                    settings.as_ref()
+                } else {
+                    Some(&overlay)
+                } {
+                    emit(v, msg)
+                }
+                return;
+            }
+            Tao::UserEvent(Event::Request(is_settings, req)) => {
+                let cmd = req["cmd"].as_str().unwrap_or_default();
+                let d = &req["data"];
+                let mut result = Value::Null;
+                match cmd {
+                    "getSettings" => result = s.clone(),
+                    "captureShortcut" if is_settings => listening = d == true,
+                    "updateSettings" if is_settings => {
+                        if !d["shortcuts"].is_null() {
+                            listening = false;
+                            if !shortcuts(&d["shortcuts"]).is_some_and(|v| {
+                                rebind(&keys, &mut registered, v, &s["shortcuts"], &d["shortcuts"])
+                            }) {
+                                if let Some(v) = &settings {
+                                    emit(v, json!({"id":req["id"],"error":"shortcutConflict"}));
+                                }
+                                return;
+                            }
+                            s["shortcutConflict"] = conflicts(d, &registered);
+                        }
+                        patch(&mut s, d);
+                        changed = true;
+                        result = s.clone()
+                    }
+                    "downloadUpdate" | "checkUpdate" | "installUpdate" | "cancelUpdate"
+                        if is_settings =>
+                    {
+                        updater.handle(cmd, req["id"].clone(), proxy.clone());
+                        return;
+                    }
+                    _ if is_settings => return,
+                    "dragMove" | "dragEnd" => {
+                        let mut point = POINT::default();
+                        let size = bar.inner_size().width as i32;
+                        if unsafe { GetCursorPos(&mut point) }.is_ok() {
+                            let offset = |i: usize| {
+                                (d[i].as_f64().unwrap_or(0.0).clamp(-0.5, 0.5) * size as f64)
+                                    .round() as i32
+                            };
+                            point.x -= offset(0);
+                            point.y -= offset(1);
+                            if !dragging {
+                                drag_field = field;
+                            }
+                            if cmd == "dragEnd" {
+                                save_position(&mut s, drag_field, size, point);
+                            }
+                            place_at(&bar, point, size);
+                        }
+                        dragging = cmd == "dragMove";
+                        changed = !dragging;
+                    }
+                    "setState" => {
+                        active = d == "recording" || d == "transcribing";
+                        if d == "recording" {
+                            let _ = jobs.send(Job::Start(
+                                s["insertMode"] == "replace",
+                                s["onlyInTextField"] == true,
+                                s["continuous"] == true,
+                                s["copyClipboard"] == true,
+                            ));
+                        } else if !active
+                            && s["enabled"] == true
+                            && (field.is_some() || s["onlyInTextField"] != true)
+                        {
+                            layout(&bar, &s, field)
+                        }
+                    }
+                    "setHovered" => {
+                        if d == true {
+                            let _ = jobs.send(Job::Hover);
+                        }
+                    }
+                    "nextMessage" | "liveType" | "liveCancel" | "liveEnd" | "liveAbandon"
+                    | "pasteText" => {
+                        let _ = jobs.send(Job::Edit(req));
+                        return;
+                    }
+                    "toggleLanguage" => {
+                        let l = if s["modelLang"] == "fa" { "en" } else { "fa" };
+                        s["uiLang"] = json!(l);
+                        s["modelLang"] = json!(l);
+                        changed = true
+                    }
+                    "toggleTheme" => {
+                        s["theme"] = json!(if s["theme"] == "edge" {
+                            "island"
+                        } else {
+                            "edge"
+                        });
+                        changed = true
+                    }
+                    "toggleInsertMode" => {
+                        s["insertMode"] = json!(if s["insertMode"] == "insert" {
+                            "replace"
+                        } else {
+                            "insert"
+                        });
+                        changed = true
+                    }
+                    "showMenu" => tray.show_menu(),
+                    _ => {}
+                }
+                if let Some(v) = if is_settings {
+                    settings.as_ref()
+                } else {
+                    Some(&overlay)
+                } {
+                    emit(v, json!({"id":req["id"],"data":result}))
+                }
+            }
+            _ => return,
+        }
+        let want = dragging
+            || active
+            || (s["enabled"] == true && (field.is_some() || s["onlyInTextField"] != true));
+        if changed {
+            let _ = fs::write(&file, s.to_string());
+            let _ = jobs.send(Job::Watch(s["enabled"] == true));
+            tray.set_menu(Some(Box::new(menu(s["uiLang"] == "fa"))));
+            if want && !dragging {
+                layout(&bar, &s, field);
+            }
+            for (event, data) in [
+                ("Language", &s),
+                ("SettingsUpdated", &s),
+                ("Theme", &s["theme"]),
+                ("Edge", &s["edge"]),
+                ("InsertMode", &s["insertMode"]),
+            ] {
+                emit(&overlay, json!({"event":event,"data":data}))
+            }
+            if let Some(v) = &settings {
+                emit(v, json!({"event":"SettingsUpdated","data":s}))
+            }
+        }
+        if want != shown {
+            shown = want;
+            hide_generation += 1;
+            if shown {
+                show_mic(&bar, true);
+                emit(&overlay, json!({"event":"Visibility","data":true}));
+            } else {
+                emit(&overlay, json!({"event":"Visibility","data":false}));
+                let gen = hide_generation;
+                let p = proxy.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(180));
+                    let _ = p.send_event(Event::FinishHide(gen));
+                });
+            }
+        }
+    })
+}
+
+#[test]
+fn manual_position_roundtrip() {
+    let mut s = defaults();
+    patch(&mut s, &json!({"micPosition":[306,596]}));
+    let chat = RECT {
+        left: 314,
+        top: 611,
+        right: 989,
+        bottom: 632,
+    };
+    let telegram = RECT {
+        left: 754,
+        top: 641,
+        right: 1001,
+        bottom: 669,
+    };
+    assert_eq!(field_center(&s, telegram, 28), POINT { x: 756, y: 641 });
+    save_position(&mut s, Some(chat), 28, POINT { x: 306, y: 596 });
+    save_position(&mut s, None, 28, POINT { x: 100, y: 100 });
+    let mut loaded = defaults();
+    patch(&mut loaded, &s);
+    assert_eq!(
+        field_center(&loaded, telegram, 28),
+        POINT { x: 746, y: 626 }
+    );
+    patch(&mut loaded, &json!({"fieldOffset":null}));
+    assert_eq!(field_center(&loaded, chat, 28), POINT { x: 316, y: 611 });
+}
+#[test]
+fn shortcut_validation() {
+    assert!(shortcuts(&defaults()["shortcuts"]).is_some());
+    assert!(shortcuts(&json!(["Ctrl+Alt+KeyM", ""])).is_some());
+    assert!(shortcuts(&json!(["KeyM", ""])).is_none());
+    assert!(shortcuts(&json!(["F9", "F9"])).is_none());
+}
+#[test]
+fn default_position_is_the_upper_left_corner_of_the_field() {
+    let f = RECT {
+        left: 100,
+        top: 100,
+        right: 300,
+        bottom: 240,
+    };
+    assert_eq!(corner_center(f, 34), POINT { x: 103, y: 100 });
+    assert_eq!(corner_center(f, 28), POINT { x: 102, y: 100 });
+}
+#[test]
+fn settings_are_whitelisted() {
+    let mut s = defaults();
+    patch(
+        &mut s,
+        &json!({"theme":"unknown","uiLang":"en","appVersion":"0","englishTermsCustom":"الف=A"}),
+    );
+    assert_eq!(s["theme"], "edge");
+    assert_eq!(s["uiLang"], "en");
+    assert_eq!(s["appVersion"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(s["englishTermsCustom"], "الف=A");
+}
