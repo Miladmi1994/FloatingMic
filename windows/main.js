@@ -21,11 +21,13 @@
 const { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, clipboard, screen, nativeImage, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { pasteTextPreservingClipboard, snapshotClipboard, restoreClipboard } = require('./clipboard-paste');
 const Strings = require('./strings');
 const { createSendKeysHelper } = require('./sendkeys-helper');
 const { createFocusWatcher } = require('./focus-watcher');
 const Insertion = require('./insertion');
+const Updater = require('./updater');
 const sendKeysHelper = createSendKeysHelper({ idleMs: 60000 });
 
 app.disableHardwareAcceleration();
@@ -494,6 +496,7 @@ ipcMain.handle('get-settings', () => ({
   onlyInTextField: settings.onlyInTextField,
   englishTerms: settings.englishTerms,
   englishTermsCustom: settings.englishTermsCustom,
+  appVersion: app.getVersion(),
 }));
 
 ipcMain.handle('update-settings', (_e, patch) => {
@@ -532,7 +535,56 @@ ipcMain.handle('update-settings', (_e, patch) => {
     onlyInTextField: settings.onlyInTextField,
     englishTerms: settings.englishTerms,
     englishTermsCustom: settings.englishTermsCustom,
+    appVersion: app.getVersion(),
   };
+});
+
+// ---- In-app updater (GitHub Releases) -------------------------------------
+
+let updateAbort = null;
+let downloadedUpdatePath = '';
+
+ipcMain.handle('check-update', async () => {
+  return Updater.checkForUpdate(app.getVersion());
+});
+
+ipcMain.handle('download-update', async (_e, url) => {
+  if (!url || typeof url !== 'string') throw new Error('Invalid download URL');
+  if (updateAbort) {
+    try { updateAbort.abort(); } catch {}
+  }
+  updateAbort = new AbortController();
+  downloadedUpdatePath = '';
+  const dest = path.join(os.tmpdir(), 'FloatingMic-Windows-update.zip');
+  try {
+    await Updater.downloadFile(url, dest, (progress) => {
+      if (settingsWin && !settingsWin.isDestroyed()) {
+        settingsWin.webContents.send('update-progress', progress);
+      }
+    }, updateAbort.signal);
+    downloadedUpdatePath = dest;
+    return { ok: true, path: dest };
+  } finally {
+    updateAbort = null;
+  }
+});
+
+ipcMain.on('cancel-update', () => {
+  if (updateAbort) {
+    try { updateAbort.abort(); } catch {}
+    updateAbort = null;
+  }
+});
+
+ipcMain.handle('install-update', () => {
+  if (!downloadedUpdatePath || !fs.existsSync(downloadedUpdatePath)) {
+    throw new Error('Update archive is not downloaded yet');
+  }
+  const exePath = process.execPath;
+  const appDir = path.dirname(exePath);
+  Updater.applyUpdateAndRestart(downloadedUpdatePath, appDir, exePath, process.pid);
+  setTimeout(() => app.quit(), 150);
+  return { ok: true };
 });
 
 ipcMain.on('state-changed', (_e, s) => {
