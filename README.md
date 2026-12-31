@@ -1,17 +1,17 @@
 <div dir="rtl">
 
-# میکروفون شناور | FloatingMic ۳٫۸
+# میکروفون شناور | FloatingMic ۳٫۸٫۱
 
-[English](README.en.md) · [دانلود](https://github.com/Miladmi1994/FloatingMic/releases/tag/v3.8) · [امنیت و مجوزها](SECURITY.md) · [حریم خصوصی](PRIVACY.md)
+[English](README.en.md) · [دانلود](https://github.com/Miladmi1994/FloatingMic/releases/tag/v3.8.1) · [امنیت و مجوزها](SECURITY.md) · [حریم خصوصی](PRIVACY.md)
 
 داخل کادر متن بزن، میکروفون شناور را روشن کن و حرف بزن. متن هم‌زمان در همان کادر نوشته و اصلاح می‌شود. تبدیل گفتار به متن روی دستگاه انجام می‌شود و **فارسی از اولین اجرا، بدون اینترنت** در دسترس است.
 
 ## دانلود و ارتقا از ۳٫۷
 
-- [اندروید ۸ به بالا](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8/FloatingMic-3.8.apk) · [راهنمای اندروید](docs/ANDROID.md): از داخل برنامه به‌روزرسانی را بررسی و نصب کن، یا فایل APK را روی نسخهٔ رسمی ۳٫۷ نصب کن. برای حفظ تنظیمات برنامهٔ قبلی را حذف نکن.
-- [ویندوز ۱۰ و ۱۱، x64](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8/FloatingMic-Windows.zip) · [راهنمای ویندوز](docs/WINDOWS.md): از برنامهٔ قبلی کنار ساعت خارج شو، ZIP را در پوشه‌ای تازه باز کن و `FloatingMic.exe` را اجرا کن. WebView2 لازم است.
+- [اندروید ۸ به بالا](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8.1/FloatingMic-3.8.1.apk) · [راهنمای اندروید](docs/ANDROID.md): از داخل برنامه به‌روزرسانی را بررسی و نصب کن، یا فایل APK را روی نسخهٔ رسمی ۳٫۷ نصب کن. برای حفظ تنظیمات برنامهٔ قبلی را حذف نکن.
+- [ویندوز ۱۰ و ۱۱، x64](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8.1/FloatingMic-Windows.zip) · [راهنمای ویندوز](docs/WINDOWS.md): از برنامهٔ قبلی کنار ساعت خارج شو، ZIP را در پوشه‌ای تازه باز کن و `FloatingMic.exe` را اجرا کن. WebView2 لازم است.
 
-از نسخهٔ ۳٫۷ می‌توانی به‌روزرسانی را از تنظیمات برنامه بگیری یا نصب را دستی انجام دهی. بسته‌های زبان نصب‌شده و تنظیمات حفظ می‌شوند. [هش فایل‌ها](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8/SHA256SUMS) را قبل از نصب بررسی کن. فایل اجرایی ویندوز امضای Authenticode ندارد. در صورت هشدار بدافزار نصب را متوقف کن.
+از نسخهٔ ۳٫۷ می‌توانی به‌روزرسانی را از تنظیمات برنامه بگیری یا نصب را دستی انجام دهی. بسته‌های زبان نصب‌شده و تنظیمات حفظ می‌شوند. [هش فایل‌ها](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8.1/SHA256SUMS) را قبل از نصب بررسی کن. فایل اجرایی ویندوز امضای Authenticode ندارد. در صورت هشدار بدافزار نصب را متوقف کن.
 
 ## افزودن زبان
 

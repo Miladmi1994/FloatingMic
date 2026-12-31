@@ -1,4 +1,15 @@
-## میکروفون شناور ۳٫۸ برای اندروید و ویندوز
+## میکروفون شناور ۳٫۸٫۱ برای اندروید و ویندوز
+
+**نسخهٔ اصلاحی ۳٫۸٫۱:** این نسخه مشکل تایپ پیوسته و متن راهنمای کادر را برطرف می‌کند و مطمئن می‌شود پردازش جدید اعداد و کارت پس از به‌روزرسانی بارگذاری شود.
+
+### اصلاحات ۳٫۸٫۱
+
+- **رفع کلمهٔ اضافهٔ «Message»:** متن راهنمای کادر پیام (مثل `Message`، `پیام` یا `Type a message`) وقتی کادر خالی است دیگر وارد متن دیکته نمی‌شود. متن واقعی کاربر که با راهنمای کادر برابر است حفظ می‌شود.
+- **رفع تایپ پیوسته:** پس از ارسال پیام یا خالی‌شدن کادر، برنامه دوباره کادر را خالی تشخیص می‌دهد، پیام بعدی را از صفر شروع می‌کند و زمان‌سنج و متن پیام قبلی را ریست می‌کند؛ دیگر لازم نیست ضبط را دستی متوقف و دوباره شروع کنی.
+- **رفع کش شدن اعداد و کارت:** WebView اندروید و WebView2 ویندوز دیگر نسخهٔ قدیمی `dictation.js` را از کش پس از به‌روزرسانی اجرا نمی‌کنند. به همین دلیل ممکن بود نسخهٔ ۳٫۸ با وجود نصب شدن، اعداد و شمارهٔ کارت را با کد قبلی پردازش کند. حالا کش پاک/غیرفعال می‌شود و آدرس موتور هم نسخه‌دار است.
+- **گسترش تشخیص کارت:** عبارت‌هایی مثل «شماره کارت من اینه»، «شماره کارت بانکی من اینه» و `card number is` هم پشتیبانی می‌شوند.
+
+### ویژگی‌های نسخهٔ ۳٫۸ که حفظ شده‌اند
 
 **فارسی داخل هر دو برنامه است.** بسته‌های زبان نصب‌شده، تنظیمات و مدل‌ها هنگام ارتقا حفظ می‌شوند. برای انگلیسی یا زبان دیگر، بستهٔ `en-fa` یا بستهٔ دلخواه را از «گفتار ← مدیریت و دانلود زبان‌ها» بگیر. دیکته پس از نصب آفلاین است.
 
@@ -12,16 +23,23 @@
 - **درج در کادرهای دارای hint:** در اندروید متن واقعی که با متن راهنمای کادر برابر است پاک نمی‌شود و دیکته به آن اضافه می‌شود.
 - **ویندوز بومی:** مسیر قدیمی Electron حذف شد و باینری بومی Rust، WebView2 و درج مستقیم حفظ شدند.
 
-### ارتقا از ۳٫۷
+### ارتقا از ۳٫۸ یا ۳٫۷
 
-- **اندروید ۸+:** در «تنظیمات» به‌روزرسانی را بررسی و نصب کن، یا `FloatingMic-3.8.apk` را روی نسخهٔ رسمی ۳٫۷ نصب کن. حذف نسخهٔ قبلی لازم نیست و امضای رسمی قبلی حفظ شده است.
+- **اندروید ۸+:** در «تنظیمات» به‌روزرسانی را بررسی و نصب کن، یا `FloatingMic-3.8.1.apk` را روی نسخهٔ رسمی ۳٫۸ یا ۳٫۷ نصب کن. حذف نسخهٔ قبلی لازم نیست و امضای رسمی قبلی حفظ شده است. پس از نصب، کش موتور پاک می‌شود.
 - **ویندوز ۱۰ و ۱۱، x64:** از منوی کنار ساعت «تنظیمات» را باز کن و به‌روزرسانی را نصب کن؛ یا از برنامه خارج شو و `FloatingMic-Windows.zip` را در پوشه‌ای تازه استخراج کن. WebView2 لازم است و تنظیمات و مدل‌ها در `%APPDATA%\FloatingMic` می‌مانند.
 
-هش فایل‌ها را با `SHA256SUMS` مقایسه کن. فایل اجرایی ویندوز امضای Authenticode ندارد. اگر ابزار امنیتی هشدار بدافزار داد نصب را متوقف کن. [امنیت و مجوزها](https://github.com/Miladmi1994/FloatingMic/blob/v3.8/SECURITY.md)
+هش فایل‌ها را با `SHA256SUMS` مقایسه کن. فایل اجرایی ویندوز امضای Authenticode ندارد. اگر ابزار امنیتی هشدار بدافزار داد نصب را متوقف کن. [امنیت و مجوزها](https://github.com/Miladmi1994/FloatingMic/blob/v3.8.1/SECURITY.md)
 
-### FloatingMic 3.8
+### FloatingMic 3.8.1
 
-One Android 8+ APK and one portable Windows 10/11 x64 ZIP. Both include Persian. Installed language packs, models and settings are preserved. Get English (`en-fa`) or another pack under **Dictation → Manage language packs**. Speech recognition runs offline after downloading optional packs.
+**3.8.1 hotfix:** fixes continuous typing and the extra "Message" placeholder text, and makes sure the new number/card pipeline is loaded after updating.
+
+- **No placeholder leak:** empty message fields that expose `Message`, `پیام` or `Type a message` as accessible text no longer add that word to dictation. Real user text is preserved.
+- **Continuous typing restored:** after sending a message or clearing the field, the app detects the empty field again and starts the next message from zero with a fresh timer and decoder session.
+- **Fresh number/card code after update:** Android WebView and Windows WebView2 no longer run a cached previous `dictation.js` after an update. The Android engine is cache-busted by version and all engine responses are no-store; Windows disables the WebView2 cache.
+- **More card phrases:** "my card number is" / «شماره کارت من اینه» / «شماره کارت بانکی من اینه» are also recognized.
+
+**Features retained from 3.8:** one Android 8+ APK and one portable Windows 10/11 x64 ZIP. Both include Persian. Installed language packs, models and settings are preserved. Get English (`en-fa`) or another pack under **Dictation → Manage language packs**. Speech recognition runs offline after downloading optional packs.
 
 - Detect 16-digit cards from eight consecutive pairs even without the word "card", with support for "bank card", "my card number is", commas, pauses, newlines, "and", and ZWNJ. Short or extra chains are not completed.
 - Preserve digits inside email addresses, URLs, versions and Latin technical tokens such as `user123@example.com`, `UTF-8` and `v3.7`, even with spoken-number conversion and elongated-word correction enabled. Independent numbers still follow the user's setting.
@@ -32,6 +50,6 @@ One Android 8+ APK and one portable Windows 10/11 x64 ZIP. Both include Persian.
 - Shared custom white/black menus on both platforms for language selection, language packs and the Windows tray: rounded surfaces, check and background selection state, bounded scrolling, smart direction, keyboard and screen-reader support, RTL/LTR and immediate value updates. Default browser selects and raw system menus were removed.
 - Android keeps real text that equals the field hint and appends dictation to it. The obsolete Electron path was removed while preserving the native Rust/WebView2 app and shared pipeline.
 
-**Upgrade from 3.7:** use Check for updates in Settings, or install `FloatingMic-3.8.apk` over the signed 3.7 APK. On Windows, use the built-in updater in Settings or quit the tray app and extract the complete ZIP into a fresh folder. Existing preferences and models remain. Check `SHA256SUMS`. Windows requires WebView2 and the executable is unsigned. Stop if your security software reports malware.
+**Upgrade from 3.8 or 3.7:** use Check for updates in Settings, or install `FloatingMic-3.8.1.apk` over the signed release. On Windows, use the built-in updater in Settings or quit the tray app and extract the complete ZIP into a fresh folder. Existing preferences and models remain. Check `SHA256SUMS`. Windows requires WebView2 and the executable is unsigned. Stop if your security software reports malware.
 
-**Testing note:** automated Node/JVM/Rust suites and practical Windows WebView2, WinForms and WPF checks passed. The new Android UI was compiled and logic-tested but was not exercised on a physical Android device before this release.
+**Testing note:** automated Node/JVM/Rust suites and practical Windows WebView2, WinForms and WPF checks passed. The Android UI fixes were compiled and logic-tested; physical Android device testing remains recommended.

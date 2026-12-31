@@ -238,15 +238,23 @@ fn view(window: &Window, settings: bool, proxy: Proxy) -> wry::Result<WebView> {
         .parent()
         .unwrap()
         .join("web");
-    let core: ICoreWebView2_3 = view.webview().cast().unwrap();
+    let base = view.webview();
+    let core: ICoreWebView2_3 = base.cast().unwrap();
     unsafe {
         core.SetVirtualHostNameToFolderMapping(
             w!("floatingmic.local"),
             &HSTRING::from(folder.as_os_str()),
             COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY,
         )
-        .unwrap()
-    };
+        .unwrap();
+        // An updated portable ZIP replaces web/ in place. Bypass WebView2's
+        // persistent cache so the upgraded engine/dictation JS is loaded.
+        let _ = base.CallDevToolsProtocolMethod(
+            w!("Network.setCacheDisabled"),
+            w!(r#"{"cacheDisabled":true}"#),
+            None,
+        );
+    }
     view.load_url(&url)?;
     Ok(view)
 }

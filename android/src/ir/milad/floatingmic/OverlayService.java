@@ -38,6 +38,8 @@ import android.widget.Toast;
 
 import java.io.InputStream;
 import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Foreground (microphone) service hosting the floating control.
@@ -1152,6 +1154,10 @@ public class OverlayService extends Service {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
+        // APK updates replace dictation/engine JS at the same asset URLs.
+        // Never reuse a previous version's WebView cache after an upgrade.
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        webView.clearCache(true);
         webView.addJavascriptInterface(new EngineBridge(generation), "Android");
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -1172,7 +1178,12 @@ public class OverlayService extends Service {
                         if (name.endsWith(".html")) { mime = "text/html"; encoding = "utf-8"; }
                         else if (name.endsWith(".wasm")) mime = "application/wasm";
                         else if (name.endsWith(".js")) { mime = "text/javascript"; encoding = "utf-8"; }
-                        return new WebResourceResponse(mime, encoding, in);
+                        WebResourceResponse response = new WebResourceResponse(mime, encoding, in);
+                        Map<String, String> noCache = new HashMap<>();
+                        noCache.put("Cache-Control", "no-store, no-cache, must-revalidate");
+                        noCache.put("Pragma", "no-cache");
+                        response.setResponseHeaders(noCache);
+                        return response;
                     } catch (Exception e) {
                         return new WebResourceResponse("text/plain", "utf-8", null);
                     }
@@ -1212,7 +1223,11 @@ public class OverlayService extends Service {
         p.y = 0;
         webView.setAlpha(0.01f);
         wm.addView(webView, p);
-        webView.loadUrl("https://" + ENGINE_HOST + "/engine.html?lang=" + Uri.encode(engineLang));
+        String assetVersion = "0";
+        try { assetVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (Exception ignored) { }
+        webView.loadUrl("https://" + ENGINE_HOST + "/engine.html?lang=" + Uri.encode(engineLang)
+                + "&v=" + Uri.encode(assetVersion));
     }
 
     private final Runnable engineReleaseRunnable = () -> {

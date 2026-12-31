@@ -354,7 +354,8 @@ public class InsertAccessibilityService extends AccessibilityService {
         if (l == null || l.nextMessage == null) return;
         try {
             if (!l.broken && l.wrote && l.node != null && l.node.refresh() && s.isDictationField(l.node)) {
-                s.rebaseEmpty(l, l.node, s.effectiveTextOf(l.node, l.node.getTextSelectionStart()));
+                s.rebaseEmpty(l, l.node, s.effectiveTextOf(l.node,
+                        l.node.getTextSelectionStart(), l.node.getTextSelectionEnd()));
             }
         } catch (RuntimeException ignored) {
             // The window was removed during refresh.
@@ -435,7 +436,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         boolean ok = false;
         try {
             String nowText = effectiveTextOf(target,
-                    target.getTextSelectionStart());
+                    target.getTextSelectionStart(), target.getTextSelectionEnd());
             if (!InsertLogic.liveGuardOk(nowText, l.expectedText)) {
                 if (!isFinal && original && rebaseEmpty(l, target, nowText)) return true;
                 // User/app edited the field mid-dictation: stop, don't clobber.
@@ -466,7 +467,7 @@ public class InsertAccessibilityService extends AccessibilityService {
                     }
                     if (!ok && isFinal) {
                         String after = effectiveTextOf(target,
-                                target.getTextSelectionStart());
+                                target.getTextSelectionStart(), target.getTextSelectionEnd());
                         ok = !after.equals(nowText); // changed somehow; don't retry
                     }
                 }
@@ -620,7 +621,8 @@ public class InsertAccessibilityService extends AccessibilityService {
                     AccessibilityNodeInfo source = event.getSource();
                     if (source != null) try {
                         if (source.equals(l.node) && source.refresh() && isDictationField(source))
-                            rebaseEmpty(l, source, effectiveTextOf(source, source.getTextSelectionStart()));
+                            rebaseEmpty(l, source, effectiveTextOf(source,
+                                    source.getTextSelectionStart(), source.getTextSelectionEnd()));
                     } finally { source.recycle(); }
                 }
                 return;
@@ -692,7 +694,7 @@ public class InsertAccessibilityService extends AccessibilityService {
     private Snapshot snapshotOf(AccessibilityNodeInfo node) {
         int rawStart = node.getTextSelectionStart();
         int rawEnd = node.getTextSelectionEnd();
-        String text = effectiveTextOf(node, rawStart);
+        String text = effectiveTextOf(node, rawStart, rawEnd);
         // Normalize once, here: reversed RTL selections, indices past
         // the (hint-stripped) text and surrogate-splitting boundaries
         // must never reach the insert math as "invalid -> append".
@@ -709,13 +711,13 @@ public class InsertAccessibilityService extends AccessibilityService {
                 text, sel[0], sel[1], bounds);
     }
 
-    private String effectiveTextOf(AccessibilityNodeInfo node, int selStart) {
+    private String effectiveTextOf(AccessibilityNodeInfo node, int selStart, int selEnd) {
         CharSequence cs = node.getText();
         CharSequence hint = node.getHintText();
         return InsertLogic.effectiveText(
                 cs == null ? null : cs.toString(),
                 hint == null ? null : hint.toString(),
-                node.isShowingHintText(), selStart);
+                node.isShowingHintText(), selStart, selEnd);
     }
 
     private boolean insert(String text, Snapshot atStart, Snapshot atFinish,
@@ -866,7 +868,7 @@ public class InsertAccessibilityService extends AccessibilityService {
             }
             // Unverified: fall through to paste only if the field still
             // shows the old text (paste would double-insert otherwise).
-            String now = effectiveTextOf(node, node.getTextSelectionStart());
+            String now = effectiveTextOf(node, node.getTextSelectionStart(), node.getTextSelectionEnd());
             if (!now.equals(current)) return true; // something changed; don't double up
         }
 
@@ -888,7 +890,7 @@ public class InsertAccessibilityService extends AccessibilityService {
             // If the node cannot be refreshed we cannot disprove the
             // SET_TEXT, so trust its reported success (no double insert).
             if (!node.refresh()) return true;
-            String now = effectiveTextOf(node, node.getTextSelectionStart());
+            String now = effectiveTextOf(node, node.getTextSelectionStart(), node.getTextSelectionEnd());
             return expected.equals(now);
         } catch (Exception e) {
             return false;

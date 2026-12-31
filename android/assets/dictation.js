@@ -40,7 +40,7 @@
   // A spoken zero must be explicit; never pad an isolated unit.
   function cardAt(words,matches,text,i) {
     const gap=j=>text.slice(matches[j-1].index+matches[j-1][0].length,matches[j].index);
-    const adjacent=j=>j<words.length && /^[\s،,.…-]+$/.test(gap(j));
+    const adjacent=j=>j<words.length && /^[\s،,.;؛:…-]+$/.test(gap(j));
     const unit=w=>val(w)<10 && !/^\d\d/.test(w);
     const compound=/^(شصت|هفتاد|هشتاد|نود|بیست|سی|چهل|پنجاه)‌+و?‌*(یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه)$/;
     const numeric=w=>val(w)!==undefined || compound.test(w);
@@ -114,7 +114,7 @@
       const w=words.slice(i,limit), prev=words[i-1], start=matches[i].index;
       let {digits,end}=group(w,0);
       if (!end) continue;
-      const cardContext=/(?:^|\s)(?:کارت[متش]?(?:\s+بانکی)?(?:\s+(?:اینه|من|است))?|card)[\s:،]*$/i.test(text.slice(Math.max(0,start-48),start));
+      const cardContext=/(?:^|\s)(?:کارت(?:[متش])?(?:\s+(?:بانکی|من|اینه|است|هست|منه|مال))*|(?:my\s+)?card(?:\s+number)?(?:\s+is)?)[\s:،]*$/i.test(text.slice(Math.max(0,start-64),start));
       const id=cardContext || /^(شماره|تلفن|موبایل|کارت|کد|پلاک|حساب|رمز|پستی|تماس|phone|number|card|code|pin)$/.test(prev);
       const time=prev==='ساعت' || prev==='time';
       const decimal=['ممیز','point'].includes(w[end]);

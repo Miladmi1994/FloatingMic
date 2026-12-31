@@ -180,21 +180,35 @@ public class LogicTest {
         r = InsertLogic.compute("سلام دنیا", 0, 4, "درود");
         eq("replace first word", "درود دنیا", r.newText);
 
-        // placeholder / hint handling (Telegram «Message» bug)
-        eq("hint equal", "Message", InsertLogic.effectiveText("Message", "Message", false, 0));
+        // placeholder / hint handling (Telegram «Message» bug): placeholders
+        // exposed as getText() with a collapsed caret at 0 are empty, not
+        // text to prepend; real text at the caret or in a selection is kept.
+        eq("hint equals text at cursor 0 is placeholder", "",
+                InsertLogic.effectiveText("Message", "Message", false, 0, 0));
+        eq("known placeholder at cursor 0 is empty", "",
+                InsertLogic.effectiveText("Message", null, false, 0, 0));
+        eq("known placeholder with missing cursor is empty", "",
+                InsertLogic.effectiveText("Message", null, false, -1, -1));
         for(String typed:new String[]{"Message", "پیام", "Enter your name"}) {
-            int[] caret=InsertLogic.fieldSelection(typed,typed,0,0);
-            eq("ambiguous hint appends",typed+" سلام",InsertLogic.compute(typed,caret[0],caret[1],"سلام").newText);
-            eq("typed equal hint at end",typed,InsertLogic.effectiveText(typed,typed,false,typed.length()));
-            eq("keep explicit selection",0,InsertLogic.fieldSelection(typed,typed,0,typed.length())[0]);
+            int[] caret=InsertLogic.fieldSelection(typed,typed,typed.length(),typed.length());
+            eq("typed equal hint at end",typed,InsertLogic.effectiveText(
+                    typed,typed,false,typed.length(),typed.length()));
+            int[] selection=InsertLogic.fieldSelection(typed,typed,0,typed.length());
+            eq("keep explicit selection start",0,selection[0]);
+            eq("keep explicit selection end",typed.length(),selection[1]);
+            eq("explicit selection preserved as text",typed,
+                    InsertLogic.effectiveText(typed,typed,false,0,typed.length()));
         }
-        eq("showing hint", "", InsertLogic.effectiveText("Message", null, true, 0));
-        eq("known placeholder cursor0", "Message",
-                InsertLogic.effectiveText("Message", null, false, 0));
+        eq("showing hint", "", InsertLogic.effectiveText("Message", null, true, 0, 0));
         eq("typed Message kept", "Message",
-                InsertLogic.effectiveText("Message", null, false, 7));
+                InsertLogic.effectiveText("Message", null, false, 7, 7));
         eq("real text kept", "سلام",
-                InsertLogic.effectiveText("سلام", "Message", false, 4));
+                InsertLogic.effectiveText("سلام", "Message", false, 4, 4));
+        String emptyPlaceholder = InsertLogic.effectiveText("Message", "Message", false, 0, 0);
+        eq("placeholder does not leak into dictation", "سلام",
+                InsertLogic.compute(emptyPlaceholder, 0, 0, "سلام").newText);
+        eq("placeholder counts as cleared after send", true,
+                InsertLogic.messageCleared(true, true, "سلام", emptyPlaceholder));
 
         // selection choice: start snapshot vs live
         int[] sel = InsertLogic.chooseSelection("سلام دنیا", 9, 9, "سلام دنیا", 5, 9);
@@ -514,7 +528,7 @@ public class LogicTest {
         r = InsertLogic.compute("", 0, 0, "سلام");
         eq("hint-empty base insert", "سلام", r.newText);
         eq("hint text with selection indices is empty base", "",
-                InsertLogic.effectiveText("Message", "Message", true, 0));
+                InsertLogic.effectiveText("Message", "Message", true, 0, 0));
         sel = InsertLogic.normalizeSelection("", 0, 7);
         eq("hint selection indices clamp to empty", "0,0",
                 sel[0] + "," + sel[1]);

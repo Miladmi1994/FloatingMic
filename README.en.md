@@ -1,15 +1,15 @@
-# FloatingMic 3.8
+# FloatingMic 3.8.1
 
-[فارسی](README.md) · [Releases](https://github.com/Miladmi1994/FloatingMic/releases/tag/v3.8) · [Security](SECURITY.md) · [Privacy](PRIVACY.md)
+[فارسی](README.md) · [Releases](https://github.com/Miladmi1994/FloatingMic/releases/tag/v3.8.1) · [Security](SECURITY.md) · [Privacy](PRIVACY.md)
 
 Focus a supported text field, press the floating microphone and speak. FloatingMic types and corrects text as you speak. Persian works offline on first launch. Speech recognition always runs on your device.
 
 ## Install or upgrade from 3.7
 
-- [Android 8+](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8/FloatingMic-3.8.apk): use Check for updates in the app or install over the signed 3.7 APK to keep settings. Grant microphone and overlay access and enable the accessibility service for direct insertion. Start the floating button. Tap to start or finish; hold during recording to cancel.
-- [Windows 10/11 x64](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8/FloatingMic-Windows.zip): quit the previous tray app, extract the complete ZIP to a fresh writable folder and run `FloatingMic.exe`. Requires Microsoft Edge WebView2. Use F9 or Ctrl+Shift+Space to toggle recording. Click the tray icon for settings.
+- [Android 8+](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8.1/FloatingMic-3.8.1.apk): use Check for updates in the app or install over the signed 3.7 APK to keep settings. Grant microphone and overlay access and enable the accessibility service for direct insertion. Start the floating button. Tap to start or finish; hold during recording to cancel.
+- [Windows 10/11 x64](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8.1/FloatingMic-Windows.zip): quit the previous tray app, extract the complete ZIP to a fresh writable folder and run `FloatingMic.exe`. Requires Microsoft Edge WebView2. Use F9 or Ctrl+Shift+Space to toggle recording. Click the tray icon for settings.
 
-Update from Settings in 3.7 or install manually. Installed language packs and preferences are preserved. Check [SHA256SUMS](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8/SHA256SUMS). The Windows executable is unsigned. Stop if a security product reports malware.
+Update from Settings in 3.7 or install manually. Installed language packs and preferences are preserved. Check [SHA256SUMS](https://github.com/Miladmi1994/FloatingMic/releases/download/v3.8.1/SHA256SUMS). The Windows executable is unsigned. Stop if a security product reports malware.
 
 ## Add a language
 

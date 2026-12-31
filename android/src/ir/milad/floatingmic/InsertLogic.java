@@ -23,7 +23,10 @@ import java.util.Set;
  *    never silently turned into an append.
  *  - A separating space is added only between two word characters, so
  *    dictating mid-word or inserting emoji never gains stray spaces.
- *  - Only a reported visible hint is empty. Text alone is ambiguous.
+ *  - Placeholder/hint text is not user text: an explicit visible hint, a
+ *    hint-equal placeholder, or a known messenger placeholder at a
+ *    collapsed cursor at the start of the field is treated as empty.
+ *    Real text (caret in/at the end or an explicit selection) is kept.
  */
 final class InsertLogic {
 
@@ -61,16 +64,25 @@ final class InsertLogic {
     /** Effective user text of a field, with placeholder text stripped. */
     static String effectiveText(String text, String hint, boolean showingHint,
                                 int selStart) {
+        return effectiveText(text, hint, showingHint, selStart, selStart);
+    }
+
+    static String effectiveText(String text, String hint, boolean showingHint,
+                                int selStart, int selEnd) {
         if (text == null || showingHint) return "";
+        // Some messenger fields expose their placeholder through getText()
+        // with isShowingHintText() false and a collapsed cursor at 0.
+        // Keep real text (caret at the end/middle or an explicit selection).
+        boolean collapsedAtStart = selStart <= 0 && selEnd <= Math.max(0, selStart);
+        if (collapsedAtStart) {
+            if (hint != null && !hint.isEmpty() && text.equals(hint)) return "";
+            if (KNOWN_PLACEHOLDERS.contains(text.trim())) return "";
+        }
         return text;
     }
 
     static int[] fieldSelection(String text, CharSequence hint, int start, int end) {
-        // A collapsed caret at zero could otherwise erase a typed placeholder
-        // in replace-to-end mode. Preserve explicit selections and real carets.
-        if (!text.isEmpty() && start<=0 && end<=0 && ((hint!=null && text.contentEquals(hint))
-                || KNOWN_PLACEHOLDERS.contains(text.trim()))) return new int[]{text.length(),text.length()};
-        return normalizeSelection(text,start,end);
+        return normalizeSelection(text, start, end);
     }
 
     static boolean isValidSelection(int selStart, int selEnd, int textLength) {

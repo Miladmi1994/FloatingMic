@@ -48,6 +48,11 @@ for (const [input, expected, lang='fa', options={}] of [
   [pairs.join(' ').replaceAll(' و ','‌و'),card],
   [pairs.join(' ').replaceAll(' و ',' '),card],
   ['شماره کارتم اینه 6377123456789005','شماره کارتم اینه '+card],
+  ['شماره کارت من اینه 6377123456789005','شماره کارت من اینه '+card],
+  ['شماره کارت بانکی من اینه 6377123456789005','شماره کارت بانکی من اینه '+card],
+  ['شماره کارت من اینه شش سه هفت هفت یک دو سه چهار پنج شش هفت هشت نه صفر صفر پنج','شماره کارت من اینه '+card],
+  ['شماره کارتم اینه '+pairs.join('، '),'شماره کارتم اینه '+card],
+  ['card number is 6377123456789005','card number is 6377 1234 5678 9005','en'],
   ['63 77 12 34 56 78 90 05','6377 1234 5678 9005','en'],
   ['سه ممیز پنج میلیون تومان','۳٬۵۰۰٬۰۰۰ تومان'],
   ['دو و نیم میلیون','۲٬۵۰۰٬۰۰۰'],
@@ -124,6 +129,6 @@ test('both WebViews load the shared pipeline before use',()=>{
   for(const file of ['../renderer.html','../../android/assets/engine.html']){
     const html=fs.readFileSync(path.join(__dirname,file),'utf8');
     for(const script of ['dictation','lid','speech-text','english-terms','emoji-commands','punctuation-commands'])
-      assert.ok(html.includes(`src="${script}.js"`),file+': '+script);
+      assert.ok(html.includes(`src="${script}.js`),file+': '+script);
   }
 });
