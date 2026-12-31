@@ -911,6 +911,78 @@ public class LogicTest {
         eq("not our draft", false, InsertLogic.messageCleared(false,true,"سلام",""));
         eq("clear only once", false, InsertLogic.messageCleared(true,true,"",""));
         eq("no field", false, InsertLogic.messageCleared(true,true,"draft",null));
+        // Samsung/One UI send shapes: placeholder back with the caret
+        // at its end, whitespace/newline residue, custom hint as text.
+        eq("placeholder caret at end cleared", true,
+                InsertLogic.messageCleared(true,true,"سلام","Message","Message"));
+        eq("known placeholder no hint cleared", true,
+                InsertLogic.messageCleared(true,true,"سلام","پیام",null));
+        eq("whitespace cleared", true,
+                InsertLogic.messageCleared(true,true,"سلام"," \n\t ",null));
+        eq("newline cleared", true,
+                InsertLogic.messageCleared(true,true,"سلام","\n",null));
+        eq("custom hint cleared", true,
+                InsertLogic.messageCleared(true,true,"سلام","Write here","Write here"));
+        eq("real remaining text not cleared", false,
+                InsertLogic.messageCleared(true,true,"سلام","سلام دنیا",null));
+        eq("placeholder equal to draft not cleared", false,
+                InsertLogic.messageCleared(true,true,"Message","Message","Message"));
+        eq("blank-ish null is not blank", false,
+                InsertLogic.isBlankFieldText(null, "Message"));
+        // Editor identity without node/window identity.
+        int[] bounds = {0, 900, 1000, 1050};
+        eq("recreated node same view id", true,
+                InsertLogic.sameEditorForRebase("org.telegram", "app:id/input",
+                        "EditText", bounds,
+                        "org.telegram", "app:id/input",
+                        "EditText", new int[]{0, 400, 1000, 550}));
+        eq("recreated node class+bounds, no id", true,
+                InsertLogic.sameEditorForRebase("org.telegram", null,
+                        "EditText", bounds,
+                        "org.telegram", null, "EditText",
+                        new int[]{0, 950, 1000, 1100}));
+        eq("keyboard shift bounds approx", true,
+                InsertLogic.sameEditorForRebase("org.telegram", null,
+                        "EditText", bounds,
+                        "org.telegram", null, "EditText",
+                        new int[]{0, 750, 1000, 900}));
+        eq("different package rejected", false,
+                InsertLogic.sameEditorForRebase("org.telegram", "app:id/input",
+                        "EditText", bounds,
+                        "com.whatsapp", "app:id/input",
+                        "EditText", bounds));
+        eq("unknown package rejected", false,
+                InsertLogic.sameEditorForRebase(null, "app:id/input",
+                        "EditText", bounds,
+                        null, "app:id/input", "EditText", bounds));
+        eq("different view id rejected", false,
+                InsertLogic.sameEditorForRebase("org.telegram", "app:id/input",
+                        "EditText", bounds,
+                        "org.telegram", "app:id/search",
+                        "EditText", bounds));
+        eq("different bounds+class rejected", false,
+                InsertLogic.sameEditorForRebase("org.telegram", null,
+                        "EditText", bounds,
+                        "org.telegram", null, "SearchView",
+                        new int[]{0, 0, 1000, 150}));
+        eq("far bounds rejected", false,
+                InsertLogic.sameEditorForRebase("org.telegram", null,
+                        "EditText", bounds,
+                        "org.telegram", null, "EditText",
+                        new int[]{0, 0, 1000, 150}));
+        // Broken-session recovery is service-level (broken flag), but
+        // the session state it relies on: after a send rebase the
+        // next message starts clean and the sent text never returns.
+        InsertLogic.LiveSession cs =
+                new InsertLogic.LiveSession("", 0, 0, InsertLogic.MODE_INSERT);
+        String cfield = applyPlan(cs, "سلام خوبی", false, "", 0, 0);
+        eq("continuous first message", "سلام خوبی", cfield);
+        cs.resetForNextMessage();
+        cfield = applyPlan(cs, "پیام دوم", false, "", 0, 0);
+        eq("continuous next message clean", "پیام دوم", cfield);
+        // Manual clear (select-all delete) is the same cleared shape.
+        eq("manual clear cleared", true,
+                InsertLogic.messageCleared(true,true,"سلام خوبی","",null));
         eq("English digits", "call 1234567890", Strings.digits("call ۱۲۳٤٥٦۷۸۹۰",false));
         eq("Persian digits", "زمان ۱۲:۰۵", Strings.digits("زمان 12:05",true));
         eq("keycap preserved", "1️⃣", Strings.digits("1️⃣",true));

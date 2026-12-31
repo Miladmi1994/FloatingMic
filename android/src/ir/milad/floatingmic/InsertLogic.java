@@ -430,8 +430,97 @@ final class InsertLogic {
         return expectedText != null && expectedText.equals(currentFieldText);
     }
 
-    static boolean messageCleared(boolean wrote, boolean sameEditor, String expected, String current) {
-        return wrote && sameEditor && expected != null && !expected.isEmpty() && "".equals(current);
+    /**
+     * Blank-ish field content after a send / manual clear: empty,
+     * whitespace/newlines only, the field's own hint exposed as text,
+     * or a known messenger placeholder. Selection position is
+     * irrelevant here — some editors (Samsung/One UI Telegram) leave
+     * the caret at the END of the placeholder after Send, where
+     * {@link #effectiveText} deliberately keeps hint-equal text as
+     * possibly-typed. This is only consulted in the cleared-field
+     * context (we wrote a draft, it is gone), never to decide what
+     * existing user text is. Null (no field read) is not blank.
+     */
+    static boolean isBlankFieldText(String text, String hint) {
+        if (text == null) return false;
+        String trimmed = trimBlank(text);
+        if (trimmed.isEmpty()) return true;
+        if (hint != null && trimmed.equals(trimBlank(hint))) return true;
+        return KNOWN_PLACEHOLDERS.contains(trimmed);
+    }
+
+    private static String trimBlank(String s) {
+        int start = 0, end = s.length();
+        while (start < end && isBlankChar(s.charAt(start))) start++;
+        while (end > start && isBlankChar(s.charAt(end - 1))) end--;
+        return s.substring(start, end);
+    }
+
+    private static boolean isBlankChar(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c)
+                || c == '\u200B' || c == '\u200C' || c == '\u200D'
+                || c == '\uFEFF';
+    }
+
+    static boolean messageCleared(boolean wrote, boolean sameEditor,
+                                  String expected, String current) {
+        return messageCleared(wrote, sameEditor, expected, current, null);
+    }
+
+    /**
+     * The draft we wrote is gone and the field is blank-ish: the
+     * message was sent (or cleared by hand — continuous typing
+     * covers both). Real remaining text is never "cleared", and a
+     * placeholder identical to what we expected is not a clear.
+     */
+    static boolean messageCleared(boolean wrote, boolean sameEditor,
+                                  String expected, String current,
+                                  String hint) {
+        return wrote && sameEditor && expected != null
+                && !trimBlank(expected).isEmpty()
+                && !expected.equals(current)
+                && isBlankFieldText(current, hint);
+    }
+
+    /**
+     * Same editor for a continuous-typing rebase, without node or
+     * window identity: Samsung/One UI recreates the editor node (and
+     * changes the window id) on Send, so identity gates there killed
+     * continuous typing while the recording kept running. Package
+     * must match and be known; then a matching view id decides, or
+     * class + approximately-overlapping bounds when ids are absent.
+     * Tradeoff: a blank editor in a different chat of the same app
+     * can share the view id — the caller additionally requires that
+     * we actually wrote the now-gone draft, the field is focused
+     * and blank-ish, so following the user there only happens after
+     * a send/clear of our own text, never into existing text.
+     * Bounds are {left, top, right, bottom} or null.
+     */
+    static boolean sameEditorForRebase(String pkgA, String viewIdA,
+                                       String classA, int[] boundsA,
+                                       String pkgB, String viewIdB,
+                                       String classB, int[] boundsB) {
+        if (pkgA == null || !pkgA.equals(pkgB)) return false;
+        if (viewIdA != null && viewIdB != null) {
+            return viewIdA.equals(viewIdB);
+        }
+        if (classA == null || !classA.equals(classB)) return false;
+        return boundsApproxMatch(boundsA, boundsB);
+    }
+
+    private static boolean boundsApproxMatch(int[] a, int[] b) {
+        if (a == null || b == null || a.length < 4 || b.length < 4) {
+            return false;
+        }
+        int overlapW = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
+        int overlapH = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+        if (overlapW > 0 && overlapH > 0) return true;
+        // Keyboard opening/closing shifts the field vertically; allow
+        // a vertical gap up to the taller field height when the
+        // horizontal span still mostly overlaps.
+        int minW = Math.min(a[2] - a[0], b[2] - b[0]);
+        int maxH = Math.max(a[3] - a[1], b[3] - b[1]);
+        return overlapW > minW / 2 && overlapH >= -Math.max(maxH, 48);
     }
 
     /**

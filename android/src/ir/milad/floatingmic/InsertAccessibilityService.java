@@ -101,6 +101,15 @@ public class InsertAccessibilityService extends AccessibilityService {
                     other.packageName, other.viewId, other.className,
                     other.boundsArray(), other.text);
         }
+
+        /** Editor identity for a send/clear rebase (no node/window id). */
+        boolean sameEditorForRebase(Snapshot other) {
+            if (other == null) return false;
+            return InsertLogic.sameEditorForRebase(
+                    packageName, viewId, className, boundsArray(),
+                    other.packageName, other.viewId, other.className,
+                    other.boundsArray());
+        }
     }
 
     // Last focused-editable state seen via accessibility events, plus a
@@ -337,30 +346,100 @@ public class InsertAccessibilityService extends AccessibilityService {
         }
     }
 
-    // Messengers usually expose Send as an empty editor, not a send event.
-    // Rebase only the original focused node; never follow focus into another field.
-    private boolean rebaseEmpty(Live l, AccessibilityNodeInfo node, String current) {
-        if (l.nextMessage == null || l.broken || !InsertLogic.messageCleared(l.session.wrote,
-                node.equals(l.node) && eqPkg(node, l.field), l.session.expectedText, current)) return false;
-        l.field = snapshotOf(node);
+    // Messengers usually expose Send as an empty editor, not a send
+    // event. The rebase gates used to demand the identical cached
+    // node, the same window and a field reading exactly "" — on
+    // Samsung/One UI the editor node is recreated on Send (and the
+    // placeholder can come back with the caret at its end), so the
+    // rebase never fired: the recording kept running, speech was
+    // discarded, and stop fell back to the clipboard. Identity is
+    // now package + view id / class+bounds, blank-ish covers
+    // whitespace and placeholder text, and a session marked broken
+    // by the send race (a partial landing after Send, before the
+    // clear was seen) recovers here. Safety is kept by requiring
+    // that we actually wrote the now-gone draft and that the
+    // focused field is blank-ish: dictation never jumps into a
+    // field holding someone else's text or another app. A blank
+    // editor in a different chat of the same app can share the
+    // view id; following there is accepted only in this
+    // after-our-send/clear state (continuous typing semantics).
+    private boolean rebaseEmpty(Live l, AccessibilityNodeInfo node) {
+        if (l.nextMessage == null || !l.session.wrote) return false;
+        Snapshot now = snapshotOf(node);
+        CharSequence raw = node.getText();
+        CharSequence hint = node.getHintText();
+        boolean sameEditor = node.equals(l.node)
+                || l.field.sameEditorForRebase(now);
+        if (!InsertLogic.messageCleared(l.session.wrote, sameEditor,
+                l.session.expectedText,
+                raw == null ? null : raw.toString(),
+                hint == null ? null : hint.toString())) return false;
+        if (node != l.node) {
+            // Adopt the recreated editor; the caller may recycle its
+            // own copy right after we return.
+            recycleLiveNode(l);
+            l.node = AccessibilityNodeInfo.obtain(node);
+        }
+        l.field = new Snapshot(now.windowId, now.packageName, now.viewId,
+                now.className, "", 0, 0, now.bounds);
         l.session.resetForNextMessage();
         l.continued = true;
+        l.broken = false;
         tracked = null;
         l.nextMessage.run();
         return true;
     }
 
-    // Some editors omit TEXT_CHANGED on send. Check the cached node only,
-    // while it contains our provisional text, before more speech accumulates.
+    private boolean isBlankNode(AccessibilityNodeInfo node) {
+        CharSequence raw = node.getText();
+        CharSequence hint = node.getHintText();
+        return InsertLogic.isBlankFieldText(
+                raw == null ? null : raw.toString(),
+                hint == null ? null : hint.toString());
+    }
+
+    /**
+     * Try to rebase onto a sent/cleared field: cached node first,
+     * then the currently focused editor (the cached node may be a
+     * dead pre-Send copy). A cached node still showing real text
+     * means no send happened yet — don't go hunting other fields.
+     */
+    private boolean tryRebaseCleared(Live l) {
+        if (l.nextMessage == null || !l.session.wrote) return false;
+        boolean cachedUsable = false;
+        if (l.node != null) {
+            try {
+                cachedUsable = l.node.refresh() && isDictationField(l.node)
+                        && eqPkg(l.node, l.field);
+            } catch (Exception ignored) {
+                cachedUsable = false;
+            }
+        }
+        if (cachedUsable) {
+            if (rebaseEmpty(l, l.node)) return true;
+            if (!isBlankNode(l.node)) return false;
+            // Blank but identity failed on the cached copy: the
+            // focused editor below may be its recreated twin.
+        }
+        Target t = acquireTarget();
+        if (t == null) return false;
+        try {
+            return rebaseEmpty(l, t.node);
+        } finally {
+            t.recycleAll();
+        }
+    }
+
+    // Some editors omit TEXT_CHANGED on send, so the recording tick
+    // polls this. Broken sessions are included: the send race marks
+    // the session broken before the clear is seen, and this poll is
+    // what brings continuous typing back.
     static void checkForClear(boolean finishing) {
         InsertAccessibilityService s = instance;
         Live l = s == null ? null : s.live;
         if (l == null || l.nextMessage == null) return;
         try {
-            if (!l.broken && l.session.wrote && l.node != null && l.node.refresh() && s.isDictationField(l.node)) {
-                s.rebaseEmpty(l, l.node, s.effectiveTextOf(l.node,
-                        l.node.getTextSelectionStart(), l.node.getTextSelectionEnd()));
-            }
+            s.tryRebaseCleared(l);
         } catch (RuntimeException ignored) {
             // The window was removed during refresh.
         } finally {
@@ -375,7 +454,11 @@ public class InsertAccessibilityService extends AccessibilityService {
         // gets one recovery pass (focus/window hiccup, or a manual
         // edit the session rebases onto) so the final text still
         // lands at the cursor instead of falling back to clipboard.
-        if (l.broken && !isFinal) return false;
+        // One partial exception: if the break was the send race (a
+        // partial landing after Send), a cleared field rebases the
+        // session for the next message and this stale partial is
+        // discarded with the sent one.
+        if (l.broken && !isFinal) return tryRebaseCleared(l);
         String clean = text == null ? "" : text;
 
         AccessibilityNodeInfo target = null;
@@ -391,24 +474,34 @@ public class InsertAccessibilityService extends AccessibilityService {
             } catch (Exception ignored) {
                 target = null;
             }
-            // Preserve the original node during transient focus loss so the
-            // next partial or clear event can safely resume this conversation.
-            if (target == null) return false;
         }
-        // After Send a blank editor in a different chat can have the same view ID.
-        // Only resume on the cached editor, even when focus is briefly lost.
-        if (target == null && l.continued) return false;
-        boolean original = target != null;
         if (target == null) {
+            // Cached node dead or unfocused — on Samsung/One UI it
+            // is recreated on Send. Re-acquire the focused editor:
+            // a cleared same editor rebases (continuous typing),
+            // an unchanged same field is adopted and dictation
+            // continues; anything else waits for the next partial
+            // instead of breaking the session on a transient loss.
             acquired = acquireTarget();
-            if (acquired == null) { l.broken = true; return false; }
+            if (acquired == null) return false;
             target = acquired.node;
+            if (!isFinal && rebaseEmpty(l, target)) {
+                acquired.recycleAll();
+                return true;
+            }
+            if (l.continued) {
+                // Already rebased once: only the cleared-field path
+                // above may move the session to a new editor node.
+                acquired.recycleAll();
+                return false;
+            }
             Snapshot nowSnap = snapshotOf(target);
             if (!l.field.sameField(nowSnap)) {
                 acquired.recycleAll();
                 l.broken = true;
                 return false;
             }
+            recycleLiveNode(l);
             l.node = AccessibilityNodeInfo.obtain(target);
         }
         boolean ok = false;
@@ -418,7 +511,7 @@ public class InsertAccessibilityService extends AccessibilityService {
             String nowText = effectiveTextOf(target, fieldSelStart, fieldSelEnd);
             // Message sent mid-dictation (field cleared): continuous
             // mode rebases onto the empty field for the next message.
-            if (!isFinal && original && rebaseEmpty(l, target, nowText)) {
+            if (!isFinal && rebaseEmpty(l, target)) {
                 return true;
             }
             // Plan against the field as it is NOW. A manual delete /
@@ -601,14 +694,20 @@ public class InsertAccessibilityService extends AccessibilityService {
             if (!OverlayService.isRunning() || event.isPassword()) { tracked = null; return; }
             if (live != null) {
                 Live l = live;
-                if (l.nextMessage != null && l.session.wrote && !l.broken && l.node != null
-                        && event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
-                        && event.getWindowId() == l.node.getWindowId()) {
+                // Send/clear detection only; our own writes are
+                // non-blank and fail the cleared check. No window-id
+                // or node-identity gate: One UI recreates both on
+                // Send. A recreated editor also surfaces as a fresh
+                // FOCUSED event, so accept that too. Broken sessions
+                // included (send race recovery).
+                int type = event.getEventType();
+                if (l.nextMessage != null && l.session.wrote
+                        && (type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+                            || type == AccessibilityEvent.TYPE_VIEW_FOCUSED)) {
                     AccessibilityNodeInfo source = event.getSource();
                     if (source != null) try {
-                        if (source.equals(l.node) && source.refresh() && isDictationField(source))
-                            rebaseEmpty(l, source, effectiveTextOf(source,
-                                    source.getTextSelectionStart(), source.getTextSelectionEnd()));
+                        if (source.refresh() && isDictationField(source))
+                            rebaseEmpty(l, source);
                     } finally { source.recycle(); }
                 }
                 return;
