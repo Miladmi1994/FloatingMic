@@ -113,19 +113,20 @@
 
   // ---- energy VAD / endpoint detector --------------------------------------
   // Feed one RMS value per capture block (~32 ms). Adaptive noise floor:
-  // fast to fall, slow to rise, frozen while speech is active so a loud
-  // room doesn't raise the bar mid-sentence.
+  // Learn a stationary floor even during apparent speech. A fluctuating
+  // voice resets the calibration window; no PCM is buffered or discarded.
   // Events: 'speech-start' (after minSpeechMs of voiced audio),
   //         'endpoint'     (endpointSilenceMs of quiet after speech),
   //         'long-silence' (longSilenceMs of quiet after speech, once).
   function createVad(opts) {
     opts = opts || {};
-    var absThreshold = opts.absThreshold != null ? opts.absThreshold : 0.012;
-    var floorMult = opts.floorMult != null ? opts.floorMult : 3.5;
+    var absThreshold = opts.absThreshold != null ? opts.absThreshold : 0.006;
+    var floorMult = opts.floorMult != null ? opts.floorMult : 1.25;
     var minSpeechMs = opts.minSpeechMs != null ? opts.minSpeechMs : 64;
     var endpointSilenceMs = opts.endpointSilenceMs != null ? opts.endpointSilenceMs : 650;
     var longSilenceMs = opts.longSilenceMs != null ? opts.longSilenceMs : 2500;
     var floor = absThreshold / floorMult;
+    var low=Infinity,high=0,stableMs=0,voiced=false;
     var voicedMs = 0;    // consecutive voiced time in current burst
     var silenceMs = 0;   // consecutive quiet time since last voiced block
     var inSpeech = false;
@@ -133,15 +134,23 @@
     return {
       reset: function () {
         floor = absThreshold / floorMult;
+        low=Infinity;high=stableMs=0;voiced=false;
         voicedMs = 0; silenceMs = 0; inSpeech = false; longFired = false;
       },
       get inSpeech() { return inSpeech; },
+      get voiced() { return voiced; },
+      get steadyNoise() { return floor>=absThreshold && stableMs>=720; },
       get noiseFloor() { return floor; },
       // rms: block RMS (0..1), dtMs: block duration. Returns event names[].
       push: function (rms, dtMs) {
         var events = [];
+        low=Math.min(low,rms);high=Math.max(high,rms);
+        if(high>low*1.24) { low=high=rms;stableMs=0; }
+        stableMs+=dtMs;
+        if(stableMs>=720) floor=(low+high)/2;
         var threshold = Math.max(absThreshold, floor * floorMult);
-        if (rms >= threshold) {
+        voiced=rms>=threshold;
+        if (voiced) {
           voicedMs += dtMs;
           silenceMs = 0;
           longFired = false;

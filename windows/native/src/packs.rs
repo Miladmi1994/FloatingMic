@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU8, Ordering},
-        LazyLock,
+        LazyLock, Mutex,
     },
     time::Duration,
 };
@@ -31,6 +31,13 @@ static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
 });
 // 0 = idle, 1 = in progress, 2 = pause, 3 = cancel.
 static STATE: AtomicU8 = AtomicU8::new(0);
+type Stamp = (std::time::SystemTime, u64);
+static HEALTH: LazyLock<Mutex<std::collections::HashMap<PathBuf, (Stamp, bool)>>> =
+    LazyLock::new(Default::default);
+fn stamp(path: &Path) -> Option<Stamp> {
+    let m = path.metadata().ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn directory() -> PathBuf {
     home().join("models")
@@ -66,7 +73,24 @@ impl Pack {
         directory().join(format!("{}.tzf.gz", self.sha256))
     }
     fn installed(&self) -> bool {
-        self.path().metadata().is_ok_and(|m| m.len() == self.size)
+        let path = self.path();
+        stamp(&path).is_some_and(|time| HEALTH.lock().unwrap().get(&path) == Some(&(time, true)))
+    }
+    fn inspect(&self, path: &Path, force: bool) -> bool {
+        let Some(time) = stamp(path) else {
+            HEALTH.lock().unwrap().remove(path);
+            return false;
+        };
+        if !force {
+            if let Some((prev, ok)) = HEALTH.lock().unwrap().get(path) {
+                if *prev == time {
+                    return *ok;
+                }
+            }
+        }
+        let ok = self.verify(path).is_ok() && stamp(path) == Some(time);
+        HEALTH.lock().unwrap().insert(path.to_owned(), (time, ok));
+        ok
     }
     fn verify(&self, path: &Path) -> Result<()> {
         let mut input = File::open(path)?;
@@ -197,12 +221,27 @@ fn model(lang: &str) -> Option<&'static Pack> {
 pub fn available(lang: &str) -> bool {
     lang == "fa" || model(lang).is_some()
 }
+pub fn check_selected(lang: &str) {
+    if lang != "fa" {
+        for p in &CATALOG.packs {
+            if p.langs.iter().any(|l| l == lang) && p.inspect(&p.path(), false) {
+                break;
+            }
+        }
+    }
+}
 pub fn list() -> Value {
-    Value::Array(CATALOG.packs.iter().map(|p|json!({"id":p.id,"langs":p.langs,"size":p.size,"installed":p.installed(),"partial":p.path().with_extension("part").exists()})).collect())
+    Value::Array(CATALOG.packs.iter().map(|p| {
+        let path=p.path();
+        let installed=p.inspect(&path,false);
+        json!({"id":p.id,"langs":p.langs,"size":p.size,"installed":installed,"damaged":!installed && path.exists(),"partial":path.with_extension("part").exists()})
+    }).collect())
 }
 pub fn load(id: &str) -> Option<Vec<u8>> {
     let p = CATALOG.packs.iter().find(|p| p.id == id)?;
-    p.verify(&p.path()).ok()?;
+    if !p.inspect(&p.path(), true) {
+        return None;
+    }
     let mut bytes = Vec::new();
     GzDecoder::new(File::open(p.path()).ok()?)
         .take(96 * 1024 * 1024)
@@ -287,6 +326,9 @@ pub fn handle(cmd: &str, data: &Value, id: Value, proxy: Proxy, wifi: bool) {
         if state == 3 {
             let _ = fs::remove_file(&part);
         }
+        if state == 1 && result.is_ok() {
+            p.inspect(&p.path(), true);
+        }
         STATE.store(0, Ordering::Release);
         if result.is_err() && state == 1 {
             reply(json!({"id":id,"error":"Model transfer failed"}));
@@ -296,6 +338,23 @@ pub fn handle(cmd: &str, data: &Value, id: Value, proxy: Proxy, wifi: bool) {
     });
 }
 
+#[test]
+fn same_length_corruption() {
+    let path = std::env::temp_dir().join(format!("fm-check-{}", std::process::id()));
+    let p = Pack {
+        id: "test".into(),
+        langs: vec![],
+        size: 4,
+        sha256: format!("{:x}", Sha256::digest(b"good")),
+    };
+    fs::write(&path, b"good").unwrap();
+    assert!(p.inspect(&path, false));
+    fs::write(&path, b"goof").unwrap();
+    assert!(!p.inspect(&path, true));
+    assert!(!p.inspect(&path, false));
+    fs::remove_file(&path).unwrap();
+    assert!(!p.inspect(&path, false));
+}
 #[test]
 fn only_known_packs() {
     assert_eq!(CATALOG.packs.len(), 38);

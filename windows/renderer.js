@@ -50,6 +50,7 @@ const mic = document.getElementById('micBtn');
 const compact = !!api.compact;
 let preferences = {}, speech = {}, candidate = '', since = 0, lastVoice = 0;
 let switchingMessage = false;
+let lastText = 0, lastHypothesis = '';
 function checkCommand() {
   if (!speech.autoStop || state !== 'recording') return;
   const raw=liveText();
@@ -443,6 +444,7 @@ function resetLive() {
   sentSamples=0;
   detection=null; voicedSamples=0;
   candidate = ''; lastVoice = 0;
+  lastText=0; lastHypothesis='';
   committedWords = [];
   partialWords = [];
   liveTypedText = '';
@@ -499,10 +501,19 @@ function applyEvents(events) {
     } else if (e.type === 'partial') {
       partialWords = (e.open || []).concat(e.tail || []);
     }
-    // 'eou' is informational only; our VAD endpoint flushes the tail.
+    if (e.type==='eou' && state==='recording') onVadEndpoint();
   });
   if (sawCommit) stableTracker.partialReset();
-  if (state === 'recording') { checkCommand(); publishLive(false); }
+  if (state === 'recording') {
+    const raw=liveText();
+    if(raw!==lastHypothesis) {
+      lastHypothesis=raw;
+      const editState={};
+      const visible=Dictation.edits(raw,speech.voiceEdits,editState);
+      lastText=visible && !editState.paused ? performance.now() : 0;
+    }
+    checkCommand(); publishLive(false);
+  }
 }
 
 // VAD endpoint (speaker paused): show the held tail now, no interval wait.
@@ -605,13 +616,14 @@ function onCaptureBlock(data, rms) {
   const dtMs = data.length * 1000 / captureRate;
   const events = vad.push(rms, dtMs);
   const now = performance.now();
-  if (rms >= 0.012) lastVoice = now;
+  if (vad.voiced) lastVoice = now;
   if (candidate && !window.SpeechText.remaining(now-since,now-lastVoice)) stopAndTranscribe();
+  if (vad.steadyNoise && lastText && now-Math.max(lastText,lastVoice)>=3000) stopAndTranscribe();
   if (events.includes('endpoint')) onVadEndpoint();
   const pcm16k = resampler.process(data);
   if (pcm16k.length) {
     appendWhole(pcm16k);
-    if(recordingLang==='auto' && !detection && rms>=0.01) {
+    if(recordingLang==='auto' && !detection && vad.voiced) {
       voicedSamples+=pcm16k.length;
       if(voicedSamples>=24000) identify();
     }

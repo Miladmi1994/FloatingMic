@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>FloatingMic</title>
+<style>
+/* MENU_CSS */
+body{margin:0;background:transparent;font:14px/1.5 'Segoe UI',Tahoma,sans-serif;color-scheme:light dark}
+.choices{inset:12px;box-shadow:0 3px 12px #0003}
+.choices button{min-height:42px}
+.choices button:last-child{border-top:1px solid #8884;border-radius:0 0 12px 12px}
+</style></head><body>
+<script>/* MENU_JS */</script>
+<script>
+window.showActions=({items,fa})=>{
+  document.documentElement.lang=fa?'fa':'en';
+  document.documentElement.dir=fa?'rtl':'ltr';
+  let action='dismiss';
+  FloatingMenu.open(null,items,null,id=>action=id,()=>window.ipc.postMessage(action));
+};
+window.ipc.postMessage('ready');
+</script></body></html>

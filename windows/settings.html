@@ -2,7 +2,8 @@
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<link rel="stylesheet" href="menu.css">
 <title>میکروفون شناور</title>
 <style>
   :root {
@@ -50,7 +51,7 @@
     background: var(--primary); color: var(--on-primary); font-family: inherit; font-weight: 700; font-size: 13px;
   }
   .btn.secondary { background: var(--container); color: var(--text); }
-  select,.sample {background:var(--container);color:var(--text);font:inherit;padding:10px;border:0;border-radius:12px;width:100%;min-width:0}
+  .sample {background:var(--container);color:var(--text);font:inherit;padding:10px;border:0;border-radius:12px;width:100%;min-width:0}
   .sample {cursor:text;user-select:text}
   #packProgress {width:100%;accent-color:var(--primary)}
   .btn:disabled { opacity: .5; cursor: default; }
@@ -142,11 +143,12 @@
   </section>
   <section id="speech" hidden>
   <div class="card"><div class="row col"><div class="title" id="lblModelLang"></div>
-    <select id="modelLang" aria-labelledby="lblModelLang"></select>
+    <button id="modelLang" class="picker" data-label="lblModelLang"></button>
+    <div id="packWarning" class="sub" role="status" hidden></div>
     <details><summary id="managePacks"></summary>
       <div class="sub">TelegramMessenger / TinyASR · Hugging Face</div>
       <input class="sample" id="packSearch" type="search" aria-labelledby="managePacks">
-      <select id="packList" aria-labelledby="managePacks"></select>
+      <button id="packList" class="picker" data-label="managePacks"></button>
       <div class="sub" id="packStorage"></div>
       <div class="sub" id="packInfo" aria-live="polite"></div>
       <progress id="packProgress" max="100" value="0" hidden></progress>
@@ -237,6 +239,7 @@
     <button data-page="speech" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#logo"/></svg><span id="speechTab"></span></button>
     <button data-page="preferences" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg><span id="settingsTab"></span></button>
   </nav>
+  <script src="menu.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

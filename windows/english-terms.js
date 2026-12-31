@@ -1,7 +1,7 @@
 // Replaces spoken Persian transliterations of domain-specific English terms
 // with their standard English spelling (e.g. «کامیت» -> "commit", «فیگما» ->
 // "Figma", «سئو» -> "SEO", «ام‌آرآی» -> "MRI").
-// Shared verbatim by the Electron renderer (window.EnglishTerms) and Node tests.
+// Shared verbatim by both WebViews (window.EnglishTerms) and Node tests.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.EnglishTerms = factory();
@@ -853,11 +853,15 @@
 
   // Generated aliases: edit glossary/terms.txt and run glossary/generate.py.
   var BUILTIN = Object.create(null);
+  const phrases = new Set();
+  const initials = new Set();
   const compact = key => key.replace(/ /g,'');
   const suffixes = ['هایتان','هایشان','هاشون','هامون','هاتون','هایم','هایت','هایش','هایی','هاش','هام','هات','های','ها'];
   let maxBuiltin = 1;
   for (var idx = 0; idx < RAW_BUILTIN.length; idx++) {
     const key = normalizePhrase(RAW_BUILTIN[idx][0]);
+    phrases.add(key);
+    initials.add(key[0]);
     BUILTIN[compact(key)] = RAW_BUILTIN[idx][1];
     maxBuiltin = Math.max(maxBuiltin,key.split(' ').length);
   }
@@ -866,11 +870,15 @@
     if (typeof text !== 'string' || !text) return text;
 
     var dict = BUILTIN;
+    let forms=phrases;
+    let starts=initials;
     var excluded = null;
     var maxWords = maxBuiltin;
 
     if (typeof customRules === 'string' && customRules.trim()) {
       dict = Object.assign(Object.create(null), BUILTIN);
+      forms=new Set(phrases);
+      starts=new Set(initials);
       excluded = Object.create(null);
       var lines = customRules.split(/\r?\n/);
       for (var l = 0; l < lines.length; l++) {
@@ -879,6 +887,7 @@
         if (line[0] === '-') {
           var ex = normalizePhrase(line.slice(1));
           if (ex) excluded[compact(ex)] = true;
+          if (ex) starts.add(ex[0]);
           continue;
         }
         var sep = line.indexOf('=');
@@ -889,6 +898,8 @@
         var v = line.slice(sep + step).trim();
         if (k && v) {
           dict[compact(k)] = v;
+          forms.add(k);
+          starts.add(k[0]);
           delete excluded[compact(k)];
           var wc = k.split(' ').length;
           if (wc > maxWords) maxWords = wc;
@@ -917,7 +928,7 @@
     while (i < n) {
       var matched = null;
       var matchedLen = 0;
-      var maxTry = Math.min(maxWords, n - i);
+      var maxTry = starts.has(normWords[i][0]) ? Math.min(maxWords, n - i) : 0;
       for (var len = maxTry; len >= 1; len--) {
         if (len > 1) {
           var okSep = true;
@@ -927,6 +938,12 @@
           if (!okSep) continue;
         }
         var phrase = len === 1 ? normWords[i] : normWords.slice(i, i + len).join('');
+        if(!dict[phrase] && !excluded?.[phrase] && !phrase.includes('ها')) continue;
+        if(len>1) {
+          let form=normWords[i];
+          for(let j=i+1;j<i+len;j++) form+=(/[ \t\u00a0]/.test(seps[j])?' ':'')+normWords[j];
+          if(form.includes(' ') && !forms.has(form) && !forms.has(normWords.slice(i,i+len).join(' ')) && !suffixes.some(s=>form.endsWith(s) && forms.has(form.slice(0,-s.length).trimEnd()))) continue;
+        }
         if (excluded && excluded[phrase]) {
           matched = words[i];
           for (let j=i+1;j<i+len;j++) matched+=seps[j]+words[j];

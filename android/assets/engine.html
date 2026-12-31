@@ -121,7 +121,8 @@ function emitPartial() {
     lastCommittedText = c;
     lastPartialText = p;
     const raw=liveText();
-    Android.onPartial(raw, Dictation.process(raw,LANG,prefs,false), c.length, messageId);
+    const state={};
+    Android.onPartial(raw, Dictation.process(raw,LANG,prefs,false,state), c.length, messageId, !!state.paused);
   }
 }
 
@@ -140,9 +141,9 @@ function handleEvents(json) {
     } else if (ev.type === 'partial') {
       partial = (ev.open || []).concat(ev.tail || []).map(wordText).filter(Boolean);
     }
-    // 'eou' needs no action: commit/partial already carry the text.
   }
   emitPartial();
+  if (events.some(e=>e?.type==='eou')) Android.onEndpoint?.(messageId);
 }
 
 function pushToSession(ch) {

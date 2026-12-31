@@ -18,10 +18,7 @@ use tao::{
     platform::windows::{WindowBuilderExtWindows, WindowExtWindows},
     window::{Icon, Window, WindowBuilder},
 };
-use tray_icon::{
-    menu::{Menu, MenuEvent, MenuItem},
-    MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
-};
+use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use typing::Job;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_3, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY,
@@ -46,6 +43,7 @@ enum Event {
     Reply(bool, Value),
     Focus(Option<RECT>),
     Action(String),
+    Menu(String),
     Exit,
 }
 const ICON: &[u8] = include_bytes!("../app.rgba");
@@ -255,9 +253,8 @@ fn view(window: &Window, settings: bool, proxy: Proxy) -> wry::Result<WebView> {
 fn emit(view: &WebView, msg: Value) {
     let _ = view.evaluate_script(&format!("window.fmReceive?.({msg})"));
 }
-fn menu(fa: bool) -> Menu {
-    let m = Menu::new();
-    for (id, en, ir) in [
+fn actions(fa: bool, enabled: bool, active: bool) -> Value {
+    let items: Vec<_> = [
         ("toggle", "Start / stop", "شروع / توقف"),
         ("cancel", "Cancel recording", "لغو ضبط"),
         ("settings", "Settings", "تنظیمات"),
@@ -265,11 +262,56 @@ fn menu(fa: bool) -> Menu {
         ("show", "Show microphone", "نمایش میکروفون"),
         ("hide", "Hide microphone", "مخفی کردن میکروفون"),
         ("quit", "Quit", "خروج"),
-    ] {
-        m.append(&MenuItem::with_id(id, if fa { ir } else { en }, true, None))
-            .unwrap();
-    }
-    m
+    ]
+    .into_iter()
+    .map(|(id, en, ir)| {
+        json!({"id":id,"label":if fa{ir}else{en},
+        "disabled":match id {"cancel"=>!active,"show"=>enabled,"hide"=>!enabled,_=>false}})
+    })
+    .collect();
+    json!({"fa":fa,"items":items})
+}
+fn menu_position(r: RECT, pt: POINT, width: i32, height: i32) -> PhysicalPosition<i32> {
+    let x = if pt.x + width > r.right {
+        pt.x - width
+    } else {
+        pt.x
+    };
+    let y = if pt.y + height > r.bottom {
+        pt.y - height
+    } else {
+        pt.y
+    };
+    PhysicalPosition::new(
+        x.clamp(r.left, (r.right - width).max(r.left)),
+        y.clamp(r.top, (r.bottom - height).max(r.top)),
+    )
+}
+fn show_actions(window: &Window, web: &WebView, items: Value) {
+    let mut pt = POINT::default();
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    let area = unsafe {
+        let _ = GetCursorPos(&mut pt);
+        if GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() {
+            info.rcWork
+        } else {
+            work()
+        }
+    };
+    let size = window.outer_size();
+    window.set_outer_position(menu_position(
+        area,
+        pt,
+        size.width as i32,
+        size.height as i32,
+    ));
+    window.set_visible(true);
+    window.set_focus();
+    let _ = web.focus();
+    let _ = web.evaluate_script(&format!("showActions({items})"));
 }
 fn work() -> RECT {
     let mut rect = RECT::default();
@@ -426,7 +468,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let file = home().join("settings.json");
     let mut s = defaults();
     if let Ok(data) = fs::read(&file) {
-        if let Ok(v) = serde_json::from_slice(&data) {
+        if let Ok(v) = serde_json::from_slice::<Value>(&data) {
+            packs::check_selected(v["modelLang"].as_str().unwrap_or("fa"));
             patch(&mut s, &v)
         }
     }
@@ -467,27 +510,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build(&events)?;
     let overlay = view(&engine, false, proxy.clone())?;
     let mut settings = None;
+    let popup = WindowBuilder::new()
+        .with_title("FloatingMic · Menu")
+        .with_inner_size(LogicalSize::new(278, 332))
+        .with_visible(false)
+        .with_focused(false)
+        .with_transparent(true)
+        .with_decorations(false)
+        .with_undecorated_shadow(false)
+        .with_always_on_top(true)
+        .with_skip_taskbar(true)
+        .with_resizable(false)
+        .build(&events)?;
+    let mut menu_view: Option<WebView> = None;
+    let mut ready = false;
+    let mut previous = HWND::default();
     let tray = TrayIconBuilder::new()
         .with_tooltip("FloatingMic")
         .with_icon(tray_icon::Icon::from_rgba(ICON.to_vec(), 48, 48)?)
-        .with_menu(Box::new(menu(s["uiLang"] == "fa")))
-        .with_menu_on_left_click(false)
         .build()?;
     let p = proxy.clone();
-    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
-        let _ = p.send_event(Event::Action(e.id.0));
-    })));
-    let p = proxy.clone();
     TrayIconEvent::set_event_handler(Some(move |e| {
-        if matches!(
-            e,
-            TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
+        if let TrayIconEvent::Click {
+            button,
+            button_state: MouseButtonState::Up,
+            ..
+        } = e
+        {
+            match button {
+                MouseButton::Left => {
+                    let _ = p.send_event(Event::Action("settings".into()));
+                }
+                MouseButton::Right => {
+                    let _ = p.send_event(Event::Menu("open".into()));
+                }
+                _ => {}
             }
-        ) {
-            let _ = p.send_event(Event::Action("settings".into()));
         }
     }));
     let keys = GlobalHotKeyManager::new()?;
@@ -521,7 +579,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     button::draw(&bar, &s, &state, fade)?;
     show_mic(&bar, shown);
     events.run(move |event, _, flow| {
-        let _keep_alive = &engine;
+        let _keep_alive = (&engine, &tray);
         let goal = if shown { 1.0 } else { 0.0 };
         let now = Instant::now();
         *flow = ControlFlow::Wait;
@@ -546,6 +604,76 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let mut changed = false;
         match event {
+            Tao::WindowEvent {
+                window_id,
+                event: WindowEvent::Focused(false),
+                ..
+            } if window_id == popup.id() => {
+                // WebView2 transfers keyboard focus from the parent HWND to
+                // its child during activation. Only dismiss on a real switch.
+                if unsafe { GetForegroundWindow() } != HWND(popup.hwnd() as _) {
+                    popup.set_visible(false);
+                }
+                return;
+            }
+            Tao::WindowEvent {
+                window_id,
+                event: WindowEvent::CloseRequested,
+                ..
+            } if window_id == popup.id() => {
+                popup.set_visible(false);
+                return;
+            }
+            Tao::UserEvent(Event::Menu(command)) => {
+                let options = actions(s["uiLang"] == "fa", s["enabled"] == true, active);
+                if command == "open" {
+                    let foreground = unsafe { GetForegroundWindow() };
+                    if foreground != HWND(popup.hwnd() as _) {
+                        previous = foreground;
+                    }
+                    if menu_view.is_none() {
+                        let p = proxy.clone();
+                        let page = include_str!("../tray.html")
+                            .replace("/* MENU_CSS */", include_str!("../../menu.css"))
+                            .replace("/* MENU_JS */", include_str!("../../menu.js"));
+                        menu_view = WebViewBuilder::new()
+                            .with_transparent(true)
+                            .with_focused(false)
+                            .with_browser_accelerator_keys(false)
+                            .with_html(page)
+                            .with_ipc_handler(move |r| {
+                                let _ = p.send_event(Event::Menu(r.body().clone()));
+                            })
+                            .build(&popup)
+                            .ok();
+                    }
+                } else if command == "ready" {
+                    ready = true;
+                } else {
+                    let focused = unsafe { GetForegroundWindow() } == HWND(popup.hwnd() as _);
+                    popup.set_visible(false);
+                    if focused && !previous.0.is_null() {
+                        unsafe {
+                            let _ = SetForegroundWindow(previous);
+                        }
+                    }
+                    if options["items"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|item| item["id"] == command && item["disabled"] == false)
+                    {
+                        let _ = proxy.send_event(Event::Action(command));
+                    }
+                    return;
+                }
+                if ready {
+                    if let Some(web) = &menu_view {
+                        show_actions(&popup, web, options);
+                    }
+                }
+                return;
+            }
             Tao::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 window_id,
@@ -581,7 +709,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     },
                 ..
             } if window_id == bar.id() => {
-                tray.show_menu();
+                let _ = proxy.send_event(Event::Menu("open".into()));
                 return;
             }
             Tao::WindowEvent {
@@ -714,7 +842,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut result = Value::Null;
                 match cmd {
                     "getSettings" => result = s.clone(),
-                    "listPacks" => result = packs::list(),
+                    "listPacks" => {
+                        let p = proxy.clone();
+                        std::thread::spawn(move || {
+                            let _ = p.send_event(Event::Reply(
+                                is_settings,
+                                json!({"id":req["id"],"data":packs::list()}),
+                            ));
+                        });
+                        return;
+                    }
                     "modelId" if !is_settings => {
                         result = json!(packs::id_for(d.as_str().unwrap_or_default()))
                     }
@@ -818,7 +955,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         });
                         changed = true
                     }
-                    "showMenu" => tray.show_menu(),
+                    "showMenu" => {
+                        let _ = proxy.send_event(Event::Menu("open".into()));
+                    }
                     _ => {}
                 }
                 if let Some(v) = if is_settings {
@@ -837,7 +976,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if changed {
             let _ = fs::write(&file, s.to_string());
             let _ = jobs.send(Job::Watch(s["enabled"] == true));
-            tray.set_menu(Some(Box::new(menu(s["uiLang"] == "fa"))));
             if want && !dragging {
                 layout(&bar, &s, field);
             }
@@ -871,6 +1009,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })
 }
 
+#[test]
+fn menu_actions_and_monitor_edges() {
+    let fa = actions(true, true, false);
+    let en = actions(false, false, true);
+    for (i, id) in [
+        "toggle", "cancel", "settings", "copy", "show", "hide", "quit",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(fa["items"][i]["id"], *id);
+        assert_eq!(en["items"][i]["id"], *id);
+        assert_ne!(fa["items"][i]["label"], en["items"][i]["label"]);
+    }
+    assert_eq!(fa["items"][1]["disabled"], true);
+    assert_eq!(en["items"][1]["disabled"], false);
+    let area = RECT {
+        left: -1024,
+        top: 0,
+        right: 0,
+        bottom: 768,
+    };
+    assert_eq!(
+        menu_position(area, POINT { x: -10, y: 750 }, 278, 332),
+        PhysicalPosition::new(-288, 418)
+    );
+    assert_eq!(
+        menu_position(area, POINT { x: -1000, y: 10 }, 278, 332),
+        PhysicalPosition::new(-1000, 10)
+    );
+}
 #[test]
 fn manual_position_roundtrip() {
     let mut s = defaults();

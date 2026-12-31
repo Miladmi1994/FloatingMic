@@ -696,7 +696,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         // Normalize once, here: reversed RTL selections, indices past
         // the (hint-stripped) text and surrogate-splitting boundaries
         // must never reach the insert math as "invalid -> append".
-        int[] sel = InsertLogic.normalizeSelection(text, rawStart, rawEnd);
+        int[] sel = InsertLogic.fieldSelection(text, node.getHintText(), rawStart, rawEnd);
         Rect bounds = new Rect();
         node.getBoundsInScreen(bounds);
         CharSequence pkg = node.getPackageName();

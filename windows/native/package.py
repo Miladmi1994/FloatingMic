@@ -30,7 +30,7 @@ for name, digest in {
     dest = web/'model'/name
     dest.write_bytes(data)
     files.append(dest)
-for name in ('renderer.html settings.html renderer.js settings.js engine.js engine-worker.js '
+for name in ('renderer.html settings.html renderer.js settings.js menu.css menu.js engine.js engine-worker.js '
              'strings.js emoji-commands.js punctuation-commands.js english-terms.js live-diff.js '
              'live-typing.js speech-text.js audio-pipeline.js audio-worklet.js').split():
     files.append(Path(shutil.copyfile(native.parent/name,web/name)))

@@ -101,13 +101,32 @@ test('vad: long-silence fires once, then a new utterance can start', () => {
 
 test('vad: adaptive floor ignores steady background noise', () => {
   const vad = createVad({});
-  // Fan noise at rms 0.02 (above the absolute threshold): floor rises
-  // slowly; after ~10 s it should no longer count as speech... but the
-  // initial burst does register. Speech at 0.2 still clears floor*3.5.
+  // A steady fan exceeds the absolute threshold but should settle into
+  // the noise floor. Speech over that floor must still register.
   for (let i = 0; i < 300; i++) vad.push(0.02, 32);
+  assert.equal(vad.inSpeech,false);
+  assert.equal(vad.voiced,false);
   const events = [];
   for (let i = 0; i < 10; i++) events.push(...vad.push(0.2, 32));
   assert.ok(events.includes('speech-start') || vad.inSpeech);
+});
+
+for(const dt of [32,64]) test('adaptive endpoint: quiet speech and fluctuating fan '+dt,()=>{
+  const vad=createVad();
+  for(let i=0;i<120;i++) vad.push(0.03+0.001*Math.sin(i),dt);
+  assert.equal(vad.inSpeech,false);
+  for(let i=0;i<110;i++) {
+    const events=vad.push(i%3===0?0.031:0.043,dt);
+    assert.ok(!events.includes('endpoint'));
+  }
+  assert.equal(vad.inSpeech,true);
+  let ends=0;
+  for(let i=0;i<100;i++) ends+=Number(vad.push(0.03+0.001*Math.sin(i),dt).includes('endpoint'));
+  assert.equal(ends,1);
+  assert.equal(vad.voiced,false);
+  vad.reset();
+  for(let i=0;i<100;i++) vad.push(i%2?0.008:0.011,dt);
+  assert.equal(vad.inSpeech,true);
 });
 
 test('rmsOf', () => {

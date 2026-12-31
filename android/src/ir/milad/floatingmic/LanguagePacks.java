@@ -20,16 +20,22 @@ final class LanguagePacks {
     final long size;
     final File file, part;
     volatile int stop;
+    private volatile java.nio.file.attribute.FileTime checked;
+    private volatile boolean valid;
 
     private LanguagePacks(Context c, String base, JSONObject pack) throws JSONException {
+        this(c.getNoBackupFilesDir(),base,pack);
+    }
+
+    LanguagePacks(File dir, String base, JSONObject pack) throws JSONException {
         id = pack.getString("id");
         url = base + id + (id.equals("tinylid") ? ".bin.gz" : ".tzf.gz");
         size = pack.getLong("size");
         hash = pack.getString("sha256");
         JSONArray codes = pack.getJSONArray("langs");
         for (int j = 0; j < codes.length(); j++) languages.add(codes.getString(j));
-        file = new File(c.getNoBackupFilesDir(), hash + ".tzf.gz");
-        part = new File(c.getNoBackupFilesDir(), hash + ".part");
+        file = new File(dir, hash + ".tzf.gz");
+        part = new File(dir, hash + ".part");
     }
 
     static synchronized List<LanguagePacks> all(Context c) {
@@ -48,7 +54,35 @@ final class LanguagePacks {
         return catalog;
     }
 
-    boolean installed() { return file.isFile() && file.length() == size; }
+    private java.nio.file.attribute.FileTime stamp() {
+        try { return file.isFile() && file.length()==size ? Files.getLastModifiedTime(file.toPath()) : null; }
+        catch (IOException e) { return null; }
+    }
+    boolean installed() {
+        java.nio.file.attribute.FileTime time=checked;
+        return time!=null && valid && time.equals(stamp());
+    }
+    boolean damaged() { return file.exists() && (file.length()!=size || checked!=null && !installed()); }
+
+    // Called by the verification / download worker, never by row rendering.
+    boolean verify(boolean force) {
+        java.nio.file.attribute.FileTime before=stamp();
+        if (!force && Objects.equals(before,checked)) return installed();
+        boolean ok=false;
+        try { ok=before!=null && hash.equals(digest(file)) && before.equals(stamp()); }
+        catch (Exception ignored) { }
+        valid=ok;
+        checked=before;
+        return ok;
+    }
+
+    static void refresh(Context context, Runnable done) {
+        Context app=context.getApplicationContext();
+        new Thread(() -> {
+            for(LanguagePacks pack:all(app)) pack.verify(false);
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(done);
+        }, "pack-check").start();
+    }
 
     static LanguagePacks find(Context c, String code) {
         if (!"fa".equals(code)) for (LanguagePacks pack : all(c))
@@ -76,7 +110,7 @@ final class LanguagePacks {
     }
 
     InputStream open() throws Exception {
-        if (!installed() || !hash.equals(digest(file))) throw new IOException("Invalid model");
+        if (!verify(true)) throw new IOException("Damaged model. Download again.");
         return new GZIPInputStream(new FileInputStream(file), 65536) {
             private long remaining = 96L * 1024 * 1024;
             @Override public int read(byte[] b, int off, int len) throws IOException {
@@ -91,6 +125,7 @@ final class LanguagePacks {
 
     synchronized boolean remove() {
         if (running == this) return false;
+        checked=null;
         return (!part.exists() || part.delete()) && (!file.exists() || file.delete());
     }
 
@@ -129,6 +164,7 @@ final class LanguagePacks {
                     if (temp.length()!=size || !hash.equals(digest(temp))) throw new IOException();
                     if (stop==0) {
                         Files.move(temp.toPath(),file.toPath(),StandardCopyOption.ATOMIC_MOVE);
+                        valid=true;checked=stamp();
                         part.delete();
                     }
                 } finally { temp.delete(); }
@@ -175,7 +211,10 @@ final class LanguagePacks {
                 if (stop != 0) return;
                 if (part.length() != size) throw new IOException();
                 if (!hash.equals(digest(part))) { part.delete(); throw new IOException(); }
-                if (stop == 0) Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                if (stop == 0) {
+                    Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                    valid=true;checked=stamp();
+                }
                 return;
             }
             if (stop == 0) throw new IOException();

@@ -10,7 +10,57 @@ global.EnglishTerms = require('../english-terms');
 require('../../android/assets/dictation');
 require('../../android/assets/lid');
 
+const pairs=['شصت و سه','هفتاد و هفت','دوازده','سی و چهار','پنجاه و شش','هفتاد و هشت','نود','صفر پنج'];
+const card='۶۳۷۷ ۱۲۳۴ ۵۶۷۸ ۹۰۰۵';
+for(const sep of ['، ', ', ', ' ', ' و ', '. ', ' ... ', '،\n']) {
+  test(`eight pairs separated by ${JSON.stringify(sep)}`,()=>{
+    for(const prefix of ['', 'کارت بانکی ', 'شماره کارتم اینه ', 'لطفا '])
+      for(const final of [false,true])
+        assert.equal(Dictation.process(prefix+pairs.join(sep)+' هست','fa',{},final),prefix+card+' هست');
+  });
+}
+test('short / incomplete / longer chains must not supply eight pairs',()=>{
+  for(const words of [pairs.slice(0,7),[...pairs.slice(0,7),'پنج'],[...pairs,'ده']])
+    assert.doesNotMatch(Dictation.numbers(words.join('، '),'fa'),/\d{4}( \d{4}){3}|[۰-۹]{4}( [۰-۹]{4}){3}/);
+});
+test('a three-digit group with a leading zero is not a pair',()=>{
+  assert.equal(Dictation.numbers('077 05 15 27 18 46 75 09','fa'),'۰۷۷۰۵۱۵۲۷۱۸۴۶۷۵۰۹');
+});
+test('leading zero and exactly eight two-digit groups',()=>{
+  assert.equal(Dictation.numbers('صفر یک 05 15 27 18 46 75 09','fa'),'۰۱۰۵ ۱۵۲۷ ۱۸۴۶ ۷۵۰۹');
+  assert.equal(Dictation.numbers('صفر صفر 05 15 27 18 46 75 09','fa'),'۰۰۰۵ ۱۵۲۷ ۱۸۴۶ ۷۵۰۹');
+});
+for(const spokenNumbers of [false,true]) test('preserve technical tokens: '+spokenNumbers,()=>{
+  const terms='user123@example.com UTF-8 v3.7 https://site.org/123?p=25 A_123 example.com/12 B2B';
+  assert.equal(Dictation.process(terms+' عدد 123','fa',{spokenNumbers},true),terms+' عدد ۱۲۳');
+  const url='https://www.site.com/123?a=12 www.site.com/a123 aaa123@example.com';
+  assert.equal(Dictation.process('سلااام '+url+' 23','fa',{spokenNumbers,elongated:true},true),'سلام '+url+' ۲۳');
+  const opaque='https://my-site.com/12/emoji/heart user123@colon.com http://example.com/comma/123';
+  assert.equal(Dictation.process(opaque+' 23','fa',{spokenNumbers,elongated:true},true),opaque+' ۲۳');
+  assert.equal(Dictation.process('user123@colon.com علامت سوال','fa',{spokenNumbers},true),'user123@colon.com؟');
+  assert.equal(Dictation.process('hello comma bob123@colon.com','en',{spokenNumbers},true),'hello, bob123@colon.com');
+  assert.equal(Dictation.process('سلام ویرگول v3.7','fa',{spokenNumbers},true),'سلام، v3.7');
+});
+test('a ninth pair after a card keyword cannot be dropped',()=>{
+  assert.doesNotMatch(Dictation.numbers('کارت 63 77 12 34 56 78 90 05 و 10','fa'),/[۰-۹]{4}( [۰-۹]{4}){3}/);
+});
 for (const [input, expected, lang='fa', options={}] of [
+  [pairs.join(' ').replaceAll(' و ','‌و'),card],
+  [pairs.join(' ').replaceAll(' و ',' '),card],
+  ['شماره کارتم اینه 6377123456789005','شماره کارتم اینه '+card],
+  ['63 77 12 34 56 78 90 05','6377 1234 5678 9005','en'],
+  ['سه ممیز پنج میلیون تومان','۳٬۵۰۰٬۰۰۰ تومان'],
+  ['دو و نیم میلیون','۲٬۵۰۰٬۰۰۰'],
+  ['یک و نیم ساعت','۱.۵ ساعت'],
+  ['پنج صد تومان','۵۰۰ تومان'],
+  ['دو میلیون پانصد هزار تومان','۲٬۵۰۰٬۰۰۰ تومان'],
+  ['ساعت هشت سی','ساعت ۸:۳۰'],
+  ['یک ماه گذشت','یک ماه گذشت'],['دو چشم دارد','دو چشم دارد'],['سه. قلب من','سه. قلب من'],
+  ['سه\nقلب من','سه\nقلب من'],['colon cancer','colon cancer','en'],['با گ شروع میشه','با گ شروع میشه'],
+  ['وای فای قطعه','وای فای قطعه','fa',{englishTerms:false}],
+  ['چه میشه','چه میشه'],
+  ['سلام تمام ❤️','سلام','fa',{autoStop:true,stopCommand:'تمام'}],
+  ['سلام بس کن! 👩‍💻','سلام','fa',{autoStop:true,stopCommand:'بس کن'}],
   ['شماره موبایل صفر نه یک دو سه چهار پنج شش هفت هشت نه','شماره موبایل ۰۹۱۲ ۳۴۵ ۶۷۸۹'],
   ['شماره کارت ۰۰۰۰۱۲۳۴۵۶۷۸۹۰۱۲','شماره کارت ۰۰۰۰ ۱۲۳۴ ۵۶۷۸ ۹۰۱۲'],
   ['شماره کارت ۶۲۷۴ ۱۲۳۴ ۵۶۷۸ ۹۰۱۲','شماره کارت ۶۲۷۴ ۱۲۳۴ ۵۶۷۸ ۹۰۱۲'],

@@ -228,6 +228,8 @@ final class PunctuationCommands {
         // right after an article ("the comma is…").
         String after = i + bestWords < toks.size() ? toks.get(i + bestWords).norm : "";
         if (NOUN_FOLLOWERS.contains(after)) return null;
+        if (toks.get(i).norm.equals("colon") && (after.equals("cancer")
+                || after.equals("surgery") || after.equals("cleansing"))) return null;
         // «دو نقطه روی صفحه بود»: counted dots, not a colon command.
         if ((toks.get(i).norm.equals("دو") || toks.get(i).norm.equals("سه"))
                 && bestWords == 2
@@ -667,6 +669,7 @@ final class PunctuationCommands {
     private static boolean isExclamatory(List<String> w) {
         String first = w.get(0);
         // Persian
+        if (startsWith(w, "وای", "فای")) return false;
         if (first.equals("عجب") || first.equals("وای")
                 || startsWith(w, "ای", "وای") || startsWith(w, "ای", "خدا")
                 || startsWith(w, "به", "به") || first.equals("ایول")
@@ -683,9 +686,7 @@ final class PunctuationCommands {
         // چه …ه («چه قشنگه», «چه هواییه»); چه خبره/چه کاره ask, not exclaim.
         if (first.equals("چه") && w.size() >= 2) {
             String last = w.get(w.size() - 1);
-            if (last.length() > 1 && last.endsWith("ه")
-                    && !last.equals("خبره") && !last.equals("کاره")
-                    && !last.equals("شده")) return true;
+            if (last.matches("خوبه|عالیه|قشنگه|هواییه|زیباست|زیبائه|بده|محشره|جالبه")) return true;
             if (w.size() <= 4 && (last.equals("شد") || last.equals("بود"))) {
                 String second = w.get(1);
                 if (second.equals("خوب") || second.equals("عالی")

@@ -136,6 +136,7 @@ public class OverlayService extends Service {
     private int edgeOpacity = ThemePrefs.DEFAULT_EDGE_OPACITY;
     private final SpeechText.StopGate stopGate = new SpeechText.StopGate();
     private volatile long lastVoiceMs;
+    private long lastTextMs;
 
     // Engine (lazy + warm: created on expand/record, kept WARM_MS after
     // use for instant repeat dictations, then destroyed)
@@ -218,6 +219,12 @@ public class OverlayService extends Service {
         editableFocused = InsertAccessibilityService.captureSnapshot() != null;
         startForegroundWithNotification();
         createFloatingView(); // collapsed tab only; engine NOT created here
+        LanguagePacks.refresh(this, () -> {
+            if (instance==this && ui!=Ui.RECORDING && ui!=Ui.TRANSCRIBING) {
+                modelLang=ThemePrefs.modelLang(this);
+                if(webView!=null && !modelLang.equals(engineLang)) destroyEngine();
+            }
+        });
         updateOverlayVisibility();
     }
 
@@ -719,7 +726,7 @@ public class OverlayService extends Service {
             }
             int secs = (int) ((SystemClock.elapsedRealtime() - recordStartMs) / 1000);
             if (view != null) view.tickRecording(level, secs);
-            if (secs >= MAX_SECONDS) {
+            if (secs >= MAX_SECONDS || (voiceGate!=null && voiceGate.noiseTimeout(now,lastVoiceMs,lastTextMs))) {
                 stopRecordingAndTranscribe();
                 return;
             }
@@ -858,7 +865,7 @@ public class OverlayService extends Service {
         liveBegan = InsertAccessibilityService.beginLive(snapshotStart, insertMode,
                 ThemePrefs.continuous(this) ? this::nextMessage : null);
         stopGate.reset();
-        lastVoiceMs = 0;
+        lastTextMs = lastVoiceMs = 0;
         main.removeCallbacks(autoStopRunnable);
         lastPartial = "";
         partialCoalescer.reset();
@@ -901,7 +908,6 @@ public class OverlayService extends Service {
                 String encoded = LiveTyping.encodePcm16Base64(buf, n);
                 synchronized (pendingChunks) {
                 if (chunkMessage != messageId || rec != recorder) continue;
-                if (rms > 0.025f) lastVoiceMs = SystemClock.elapsedRealtime();
                 // Only a volatile write here; the 20 fps UI tick reads it.
                 level = Math.min(1f, rms * 4.5f);
                 totalSamples += n;
@@ -918,6 +924,7 @@ public class OverlayService extends Service {
                 } else {
                     heldChunks.add(encoded);
                 }
+                if (voiceGate.voiced()) lastVoiceMs = SystemClock.elapsedRealtime();
                 if (voiceGate.pollEndpoint()) {
                     // Speech -> silence: typing catches up at the pause.
                     main.post(() -> { if (chunkMessage == messageId) flushPendingPartial(); });
@@ -944,7 +951,7 @@ public class OverlayService extends Service {
             pendingChunks.clear();
             streamQueue.clear();
             voiceGate = new LiveTyping.VoiceGate();
-            lastVoiceMs = 0;
+            lastTextMs = lastVoiceMs = 0;
             messageStartSamples = totalSamples;
             beginStream();
         }
@@ -1314,12 +1321,20 @@ public class OverlayService extends Service {
         }
 
         @JavascriptInterface
-        public void onPartial(String raw, String clean, int committedLen, int id) {
+        public void onEndpoint(int id) {
+            main.post(() -> {
+                if (!stale() && id==messageId && ui==Ui.RECORDING) flushPendingPartial();
+            });
+        }
+
+        @JavascriptInterface
+        public void onPartial(String raw, String clean, int committedLen, int id, boolean paused) {
             main.post(() -> {
                 if (stale() || id != messageId) return;
                 if (ui != Ui.RECORDING && ui != Ui.TRANSCRIBING) return;
                 checkAutoStopPartial(raw);
                 long now = SystemClock.elapsedRealtime();
+                lastTextMs = paused || clean.isEmpty() ? 0 : now;
                 // Coalesce field writes (<=1 per PARTIAL_MIN_INTERVAL_MS,
                 // trailing edge kept); a grown committed/stable prefix
                 // flushes immediately.

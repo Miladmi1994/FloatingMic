@@ -25,6 +25,7 @@ final class EnglishTerms {
     private EnglishTerms() {}
 
     private static int maxBuiltin = 1;
+    private static final Set<String> FORMS = new HashSet<>();
     private static final String[] SUFFIXES = {"هایتان","هایشان","هاشون","هامون","هاتون","هایم","هایت","هایش","هایی","هاش","هام","هات","های","ها"};
     static final Map<String, String> BUILTIN = buildBuiltin();
 
@@ -849,6 +850,7 @@ final class EnglishTerms {
 
     private static void put(Map<String, String> m, String fa, String en) {
         String key = normalizePhrase(fa);
+        FORMS.add(key);
         maxBuiltin = Math.max(maxBuiltin, countSpaces(key)+1);
         if (!key.isEmpty()) m.put(key.replace(" ",""), en);
     }
@@ -864,11 +866,13 @@ final class EnglishTerms {
         if (text == null || text.isEmpty()) return text == null ? "" : text;
 
         Map<String, String> dict = BUILTIN;
+        Set<String> forms=FORMS;
         Set<String> excluded = Collections.emptySet();
         int maxWords = maxBuiltin;
 
         if (customRules != null && !customRules.trim().isEmpty()) {
             dict = new HashMap<>(BUILTIN);
+            forms=new HashSet<>(FORMS);
             excluded = new HashSet<>();
             String[] lines = customRules.split("\\r?\\n");
             for (String raw : lines) {
@@ -887,6 +891,7 @@ final class EnglishTerms {
                 String v = line.substring(valStart).trim();
                 if (!k.isEmpty() && !v.isEmpty()) {
                     dict.put(k.replace(" ",""), v);
+                    forms.add(k);
                     excluded.remove(k.replace(" ",""));
                     int words = countSpaces(k) + 1;
                     if (words > maxWords) maxWords = words;
@@ -911,6 +916,20 @@ final class EnglishTerms {
             for (int len = maxTry; len >= 1; len--) {
                 if (len > 1 && !onlySpacesBetween(seps, i, len)) continue;
                 String phrase = joinNorm(normWords, i, len);
+                if(!dict.containsKey(phrase) && !excluded.contains(phrase) && !phrase.contains("ها")) continue;
+                if (len>1) {
+                    StringBuilder form=new StringBuilder(normWords.get(i));
+                    for(int j=i+1;j<i+len;j++) {
+                        if(!seps.get(j).equals("‌") && !seps.get(j).equals("\u200d")) form.append(' ');
+                        form.append(normWords.get(j));
+                    }
+                    String f=form.toString();
+                    if(f.contains(" ") && !forms.contains(f) && !forms.contains(String.join(" ", normWords.subList(i,i+len)))) {
+                        boolean known=false;
+                        for(String suffix:SUFFIXES) if(f.endsWith(suffix) && forms.contains(f.substring(0,f.length()-suffix.length()).trim())) {known=true;break;}
+                        if(!known) continue;
+                    }
+                }
                 if (excluded.contains(phrase)) {
                     StringBuilder original=new StringBuilder(words.get(i));
                     for(int j=i+1;j<i+len;j++) original.append(seps.get(j)).append(words.get(j));

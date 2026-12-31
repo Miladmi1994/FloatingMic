@@ -28,11 +28,13 @@
   }
   function strip(text, command) {
     if (!command || command.length>40) return text;
-    const target=key(command);
+    const tail=/[\s\p{P}\p{Cf}\p{So}\p{Sk}\ufe0f]+$/u;
+    const target=key(command.replace(tail,''));
     if (!/[\p{L}\p{N}]/u.test(target)) return text;
-    const words=Array.from(text.matchAll(/[^\s\p{P}\p{Cf}]+/gu));
+    const body=text.replace(tail,'');
+    const words=Array.from(body.matchAll(/[^\s\p{P}\p{Cf}]+/gu));
     const first=words[words.length-target.split(' ').length];
-    if (!first || key(text.slice(first.index))!==target) return text;
+    if (!first || key(body.slice(first.index))!==target) return text;
     return text.slice(0,first.index).replace(/[\s\p{Cf}،,؛;«“]+$/u,'').trim();
   }
   function remaining(age,quiet) {return Math.max(0,850-age,Math.min(520-quiet,2400-age));}

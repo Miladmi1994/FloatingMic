@@ -20,3 +20,10 @@ javac -encoding UTF-8 -d "$OUT" \
   src/ir/milad/floatingmic/UpdateLogic.java \
   test/ir/milad/floatingmic/LogicTest.java
 java -cp "$OUT" ir.milad.floatingmic.LogicTest
+if [[ -n ${ANDROID_JAR:-} && -n ${JSON_JAR:-} ]]; then
+  CP="$OUT:$JSON_JAR:$ANDROID_JAR"
+  javac -encoding UTF-8 -cp "$CP" -d "$OUT" \
+    src/ir/milad/floatingmic/{LanguagePacks,ReleaseCheck,ThemePrefs}.java \
+    test/ir/milad/floatingmic/PlatformTest.java
+  java -cp "$CP" ir.milad.floatingmic.PlatformTest
+fi

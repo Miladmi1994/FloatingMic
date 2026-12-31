@@ -17,8 +17,8 @@ export PATH="$JAVA_HOME/bin:$PATH"
 BT="$ANDROID_HOME/build-tools/34.0.0"
 AJAR="$ANDROID_HOME/platforms/android-34/android.jar"
 SIGN="${SIGN:-debug}"
-VERSION_CODE="${VERSION_CODE:-17}"
-VERSION_NAME="${VERSION_NAME:-3.7}"
+VERSION_CODE="${VERSION_CODE:-18}"
+VERSION_NAME="${VERSION_NAME:-3.8}"
 OUT_APK="${OUT_APK:-$PWD/../FloatingMic-${VERSION_NAME}.apk}"
 
 rm -rf build

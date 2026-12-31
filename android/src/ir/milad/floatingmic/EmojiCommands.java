@@ -314,6 +314,14 @@ final class EmojiCommands {
             }
             int spanStart = toks.get(spanStartTok).start;
             int spanEnd = toks.get(j - 1).end;
+            String phrase = text.substring(spanStart, spanEnd);
+            if (BOUNDARY.matcher(phrase).find() || (!marker && count>0
+                    && (emoji.equals("🌙") || emoji.equals("👀"))
+                    && !isEmojiMarker(toks.get(j-1).norm) && !isCounter(toks.get(j-1).norm)
+                    && !gluedCounter(toks.get(i)) && !isCounter(toks.get(i+1).norm))) {
+                i++;
+                continue;
+            }
             out.append(text, copiedUpTo, spanStart);
             out.append(repeat(emoji, count > 0 ? count : 1));
             copiedUpTo = spanEnd;
@@ -332,4 +340,5 @@ final class EmojiCommands {
         result = result.replaceAll("[ \\t]{2,}", " ").trim();
         return result;
     }
+    private static final Pattern BOUNDARY = Pattern.compile("[.!?؟؛;…\\r\\n]");
 }

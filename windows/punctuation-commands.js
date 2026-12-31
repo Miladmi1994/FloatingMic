@@ -1,6 +1,6 @@
 // Punctuation voice commands + conservative sentence-tone detection.
 // Persian + English transcript post-processing, shared verbatim by the
-// Electron renderer (window.PunctuationCommands) and the Node tests
+// WebViews (window.PunctuationCommands) and the Node tests
 // (module.exports), same UMD pattern as emoji-commands.js.
 //
 // Like emoji commands these run on the FINAL text only: while typing
@@ -435,6 +435,7 @@
     if (!words.length) return null;
     var first = words[0];
     var second = words[1] || '';
+    if (first === 'وای' && second === 'فای') return null;
 
     // Strong exclamations first: «چه خوبه», "what a day", "how
     // beautiful it is" (auxiliary AFTER the subject = exclamation;

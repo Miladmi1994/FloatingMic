@@ -88,6 +88,14 @@ final class LiveTyping {
         // Very quiet speech is ~-40 dBFS (RMS 0.01); stay well under it.
         private static final float ABS_THRESHOLD = 0.006f;
         private double noiseFloor = 0.001;
+        private float low=Float.MAX_VALUE, high;
+        private long stableMs;
+        private boolean voiced;
+        boolean voiced() { return voiced; }
+        private volatile boolean steadyNoise;
+        boolean noiseTimeout(long now, long lastVoice, long lastText) {
+            return steadyNoise && lastText>0 && now-Math.max(lastVoice,lastText)>=3000;
+        }
         private int loudChunks = 0;
         private long heldMs = 0;
         private boolean streaming = false;
@@ -104,13 +112,21 @@ final class LiveTyping {
          *         should go to the engine now.
          */
         boolean feed(float level, long chunkMs) {
+            // Track stationary energy even when the initial fan level was
+            // above threshold. Speech modulation restarts calibration.
+            low=Math.min(low,level); high=Math.max(high,level);
+            if (high>low*1.24f) { low=high=level; stableMs=0; }
+            stableMs+=chunkMs;
+            if (stableMs>=720) noiseFloor=(low+high)/2;
+            voiced=level>=Math.max(ABS_THRESHOLD,noiseFloor*1.25);
+            steadyNoise=!voiced && noiseFloor>=ABS_THRESHOLD && stableMs>=720;
+            if (!voiced) noiseFloor+=(level-noiseFloor)*(level<noiseFloor?0.3:0.02);
             if (streaming) {
-                trackEndpoint(level, chunkMs);
+                trackEndpoint(chunkMs);
                 return true;
             }
             heldMs += chunkMs;
-            float threshold = (float) Math.max(ABS_THRESHOLD, noiseFloor * 4.0);
-            if (level > threshold) {
+            if (voiced) {
                 // Two consecutive loud chunks = onset (rejects clicks).
                 if (++loudChunks >= 2) {
                     streaming = true;
@@ -120,8 +136,6 @@ final class LiveTyping {
                 }
             } else {
                 loudChunks = 0;
-                // Adapt to the room only while it is quiet.
-                noiseFloor = noiseFloor * 0.95 + level * 0.05;
             }
             if (heldMs >= GATE_MAX_HOLD_MS) {
                 // Never hold longer: soft speech under the threshold
@@ -132,9 +146,8 @@ final class LiveTyping {
             return false;
         }
 
-        private void trackEndpoint(float level, long chunkMs) {
-            float threshold = (float) Math.max(ABS_THRESHOLD, noiseFloor * 4.0);
-            if (level > threshold) {
+        private void trackEndpoint(long chunkMs) {
+            if (voiced) {
                 heardSpeech = true;
                 silenceMs = 0;
                 endpointSent = false;

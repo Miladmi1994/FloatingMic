@@ -62,6 +62,9 @@ public class MainActivity extends Activity {
     private int checkId;
     private LanguagePacks transfer;
     private android.app.AlertDialog transferDialog;
+    private android.widget.PopupWindow menu;
+    private View packAnchor;
+    private LinearLayout languageCard;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -153,7 +156,9 @@ public class MainActivity extends Activity {
                 v -> expand(placement, v, advanced)));
         placement.addView(advanced);
         home.addView(placement, placementLp);
-        speech.addView(makeLanguageCard());
+        languageCard=column();
+        languageCard.addView(makeLanguageCard());
+        speech.addView(languageCard);
         speech.addView(sectionLabel(s.sectionInsert()));
         speech.addView(makeDictationCard());
         speech.addView(sectionLabel(s.helpTitle()));
@@ -349,10 +354,18 @@ public class MainActivity extends Activity {
         String[] codes = installed.toArray(new String[0]);
         String[] labels = new String[codes.length];
         for (int i = 0; i < codes.length; i++) labels[i] = LanguagePacks.label(codes[i], rtl);
-        card.addView(actionRow(s.dictationLanguage() + " · " + LanguagePacks.label(ThemePrefs.modelLang(this), rtl),
-                v -> new android.app.AlertDialog.Builder(this).setTitle(s.dictationLanguage())
-                        .setItems(labels, (d, i) -> selectLanguage(codes[i])).show()));
-        card.addView(actionRow(rtl ? "مدیریت و دانلود زبان‌ها" : "Manage language packs", v -> managePacks()));
+        String active=ThemePrefs.modelLang(this);
+        card.addView(actionRow(s.dictationLanguage() + " · " + LanguagePacks.label(active, rtl),
+                v -> showMenu(v,s.dictationLanguage(),labels,java.util.Arrays.asList(codes).indexOf(active),false,
+                        i -> selectLanguage(codes[i]))));
+        packAnchor=actionRow(rtl ? "مدیریت و دانلود زبان‌ها" : "Manage language packs", v -> managePacks());
+        card.addView(packAnchor);
+        for(LanguagePacks pack:LanguagePacks.all(this)) if(pack.damaged()) {
+            TextView warning=text(pack.id+" · "+damageMessage(),14,p.text,false);
+            warning.setPadding(dp(20),0,dp(20),dp(12));
+            warning.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            card.addView(warning);
+        }
         card.addView(switchRow(rtl ? "دانلود بسته‌ها فقط با Wi-Fi" : "Download packs over Wi-Fi only",
                 rtl ? "تشخیص گفتار همیشه آفلاین است." : "Recognition always runs offline.",
                 ThemePrefs.wifiOnly(this),on -> ThemePrefs.setWifiOnly(this,on)));
@@ -365,6 +378,108 @@ public class MainActivity extends Activity {
         buildUi(false);
     }
 
+    private String damageMessage() {
+        return rtl?"بسته خراب است؛ دوباره دانلود کن.":"Damaged pack. Download again.";
+    }
+
+    // Anchored, focusable popup shared by language selection, search and
+    // pack actions. PopupWindow handles Back and taps outside the surface.
+    private void showMenu(View anchor,String heading,String[] labels,int selected,boolean searchable,IndexListener choose) {
+        if (isFinishing() || isDestroyed() || !anchor.isAttachedToWindow()) return;
+        if(menu!=null) menu.dismiss();
+        android.graphics.Rect frame=new android.graphics.Rect();
+        anchor.getWindowVisibleDisplayFrame(frame);
+        int[] xy=new int[2];anchor.getLocationOnScreen(xy);
+        int width=Math.min(dp(420),frame.width()-dp(24));
+        int above=xy[1]-frame.top-dp(14), below=frame.bottom-xy[1]-anchor.getHeight()-dp(14);
+        LinearLayout panel=column();
+        panel.setLayoutDirection(rtl?View.LAYOUT_DIRECTION_RTL:View.LAYOUT_DIRECTION_LTR);
+        panel.setPadding(dp(7),dp(7),dp(7),dp(7));
+        TextView title=text(heading,14,p.sub,true);
+        title.setPadding(dp(12),dp(7),dp(12),dp(7));
+        title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setTooltipText(heading);title.setContentDescription(heading);
+        panel.addView(title,wrap());
+        EditText search=new EditText(this);
+        if(searchable) {
+            search.setHint(rtl?"جست‌وجوی زبان یا کد آن":"Search by language or code");
+            search.setSingleLine(true);search.setTypeface(normal);search.setTextSize(15);
+            search.setTextColor(p.text);search.setHintTextColor(p.sub);
+            search.setPadding(dp(12),0,dp(12),0);search.setMinHeight(dp(48));
+            search.setBackground(rounded(p.container,12,0,0));
+            panel.addView(search,wrap());
+        }
+        ScrollView viewport=new ScrollView(this);
+        LinearLayout rows=column();viewport.addView(rows);
+        panel.addView(viewport,new LinearLayout.LayoutParams(-1,-2,1));
+        android.widget.PopupWindow popup=new android.widget.PopupWindow(panel,width,-2,true);
+        menu=popup;
+        popup.setBackgroundDrawable(rounded(dark?0xff202020:Color.WHITE,18,p.divider,1));
+        popup.setElevation(dp(10));popup.setOutsideTouchable(true);
+        popup.setInputMethodMode(searchable?android.widget.PopupWindow.INPUT_METHOD_NEEDED:android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        popup.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        popup.setEnterTransition(new android.transition.Fade().setDuration(140));
+        popup.setExitTransition(new android.transition.Fade().setDuration(100));
+        popup.setOnDismissListener(()->{if(menu==popup) menu=null;});
+        for(int i=0;i<labels.length;i++) {
+            final int index=i;
+            boolean checked=i==selected;
+            TextView row=text((checked?"✓  ":"")+labels[i],15,p.text,checked);
+            row.setMinHeight(dp(48));row.setPadding(dp(13),dp(8),dp(13),dp(8));
+            row.setMaxLines(2);row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.setTooltipText(labels[i]);row.setContentDescription(labels[i]);
+            row.setFocusable(true);row.setSelected(checked);
+            android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
+            for(int state:new int[]{android.R.attr.state_focused,android.R.attr.state_hovered})
+                states.addState(new int[]{state},rounded(p.primaryContainer,12,p.text,1));
+            states.addState(new int[0],rounded(checked?p.primaryContainer:Color.TRANSPARENT,12,0,0));
+            row.setBackground(ripple(states,12,withAlpha(p.primary,38)));
+            row.setOnClickListener(v->{
+                anchor.announceForAccessibility(labels[index]);
+                popup.dismiss();choose.onIndex(index);
+            });
+            rows.addView(row,wrap());
+        }
+        if(searchable) {
+            TextView none=text(rtl?"بسته‌ای پیدا نشد":"No matches",15,p.sub,false);
+            none.setMinHeight(dp(48));none.setEnabled(false);none.setVisibility(View.GONE);
+            none.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);rows.addView(none,wrap());
+            search.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){
+                    String key=s.toString().trim().toLowerCase(java.util.Locale.ROOT);
+                    boolean any=false;
+                    for(int i=0;i<labels.length;i++) {
+                        boolean show=labels[i].toLowerCase(java.util.Locale.ROOT).contains(key);
+                        rows.getChildAt(i).setVisibility(show?View.VISIBLE:View.GONE);any|=show;
+                    }
+                    none.setVisibility(any?View.GONE:View.VISIBLE);viewport.scrollTo(0,0);
+                }
+                public void afterTextChanged(android.text.Editable s){}
+            });
+        }
+        panel.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        int desired=Math.min(dp(440),panel.getMeasuredHeight());
+        boolean up=below<desired && above>below;
+        int height=Math.min(desired,Math.max(above,below));
+        boolean center=height<Math.min(desired,dp(208));
+        if(center) height=Math.min(desired,frame.height()-dp(24));
+        popup.setHeight(height);
+        int left=Math.max(frame.left+dp(12),Math.min(xy[0]+(anchor.getWidth()-width)/2,frame.right-width-dp(12)));
+        int top=center?frame.centerY()-height/2:up?xy[1]-height-dp(6):xy[1]+anchor.getHeight()+dp(6);
+        int[] inWindow=new int[2];anchor.getLocationInWindow(inWindow);
+        popup.showAtLocation(anchor,Gravity.TOP|Gravity.LEFT,left-xy[0]+inWindow[0],top-xy[1]+inWindow[1]);
+        panel.post(()->{
+            if(!popup.isShowing()) return;
+            panel.announceForAccessibility(heading);
+            if(selected>=0) {
+                View row=rows.getChildAt(selected);row.requestFocus();
+                viewport.scrollTo(0,Math.max(0,row.getTop()-dp(48)));
+            }
+        });
+    }
+
     private void managePacks() {
         java.util.List<LanguagePacks> packs = LanguagePacks.all(this);
         String[] names = new String[packs.size()];
@@ -372,68 +487,39 @@ public class MainActivity extends Activity {
             LanguagePacks pack = packs.get(i);
             java.util.List<String> labels = new java.util.ArrayList<>();
             for (String code : pack.languages) labels.add(LanguagePacks.label(code, rtl));
-            names[i] = (pack.installed() ? "✓ " : "") + String.join(" / ", labels) + "\n" + pack.id +
-                    String.format(java.util.Locale.ROOT, " · %.1f MB", pack.size/1e6);
+            names[i] = (pack.installed() ? "✓ " : pack.damaged()?"⚠ ":"") + String.join(" / ", labels) + "\n\u2066" + pack.id +
+                    String.format(java.util.Locale.ROOT, " · %.1f MB\u2069", pack.size/1e6);
         }
         long used=0;
         for(LanguagePacks pack:packs) used+=pack.file.length()+pack.part.length();
-        LinearLayout panel=new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(15),dp(8),dp(15),0);
-        EditText search=new EditText(this);
-        search.setHint(rtl?"جست‌وجوی زبان یا کد آن":"Search by language or code");
-        search.setSingleLine(true);
-        search.setTypeface(normal);
-        panel.addView(search);
-        android.widget.ListView list=new android.widget.ListView(this);
-        panel.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        java.util.ArrayList<Integer> shown=new java.util.ArrayList<>();
-        Runnable filter=()->{
-            String key=search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
-            shown.clear();
-            java.util.ArrayList<String> rows=new java.util.ArrayList<>();
-            for(int i=0;i<names.length;i++) if(names[i].toLowerCase(java.util.Locale.ROOT).contains(key)) {
-                rows.add(names[i]); shown.add(i);
-            }
-            list.setAdapter(new android.widget.ArrayAdapter<>(this,android.R.layout.simple_list_item_1,rows));
-        };
-        search.addTextChangedListener(new android.text.TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-            public void onTextChanged(CharSequence s,int start,int before,int count){filter.run();}
-            public void afterTextChanged(android.text.Editable s){}
-        });
-        filter.run();
-        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
-                .setTitle(String.format(java.util.Locale.ROOT,"TinyASR · %.1f MB",used/1e6)).setView(panel).show();
-        dialog.getWindow().setLayout(-1,(int)(getResources().getDisplayMetrics().heightPixels*0.8));
-        list.setOnItemClickListener((parent,v,index,row)->{
-            int i=shown.get(index);dialog.dismiss();packOptions(packs.get(i),names[i]);
-        });
+        showMenu(packAnchor,String.format(java.util.Locale.ROOT,"TinyASR · %.1f MB",used/1e6),names,-1,true,
+                i->packOptions(packs.get(i),names[i]));
     }
 
     private void packOptions(LanguagePacks pack, String title) {
-        android.app.AlertDialog.Builder dialog = new android.app.AlertDialog.Builder(this).setTitle(title);
-        if (pack.installed()) {
-            String[] labels = new String[pack.languages.size()];
-            for (int i=0; i<labels.length; i++) labels[i] = LanguagePacks.label(pack.languages.get(i), rtl);
-            dialog.setItems(labels, (d, i) -> selectLanguage(pack.languages.get(i)))
-                    .setNegativeButton(rtl ? "حذف بسته" : "Remove pack", (d, i) -> {
-                        String active = ThemePrefs.modelLang(this);
-                        if (pack.remove()) selectLanguage(active.equals(ThemePrefs.modelLang(this)) ? active : "fa");
-                        else Toast.makeText(this, s.updateFailed(), Toast.LENGTH_SHORT).show();
-                    });
-        } else {
-            dialog.setMessage(rtl ? "دانلود مستقیم از Hugging Face، سپس دیکتهٔ آفلاین. فارسی همیشه روی دستگاه می‌ماند."
-                    : "Download from Hugging Face for offline use. Persian stays installed.");
-        }
+        boolean installed=pack.installed();
+        java.util.List<String> options=new java.util.ArrayList<>();
+        if(installed) for(String code:pack.languages) options.add(LanguagePacks.label(code,rtl));
+        int count=options.size();
         String action = pack.installed() ? (rtl ? "نصب مجدد" : "Reinstall") : pack.part.exists()
                 ? (rtl ? "ادامهٔ دانلود" : "Resume") : (rtl ? "دانلود" : "Download");
-        if (!pack.installed() && pack.part.exists()) dialog.setNegativeButton(rtl?"حذف ناقص":"Discard",(d,i)->pack.remove());
-        dialog.setNeutralButton(rtl?"ورود فایل":"Import file",(d,i)-> {
-            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-            startActivityForResult(picker, 700 + LanguagePacks.all(this).indexOf(pack));
+        options.add(action);options.add(rtl?"ورود فایل":"Import file");
+        if(installed || pack.damaged()) options.add(rtl?"حذف بسته":"Remove pack");
+        else if(pack.part.exists()) options.add(rtl?"حذف ناقص":"Discard");
+        String heading=installed?title:pack.id+" · "+(pack.damaged()?damageMessage():"Hugging Face · "+(rtl?"دیکتهٔ آفلاین":"Offline dictation"));
+        showMenu(packAnchor,heading,options.toArray(new String[0]),
+                installed?pack.languages.indexOf(ThemePrefs.modelLang(this)):-1,false,i->{
+            if(i<count) selectLanguage(pack.languages.get(i));
+            else if(i==count) downloadPack(pack,null);
+            else if(i==count+1) {
+                Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                startActivityForResult(picker,700+LanguagePacks.all(this).indexOf(pack));
+            } else {
+                String active=ThemePrefs.modelLang(this);
+                if(pack.remove()) selectLanguage(active.equals(ThemePrefs.modelLang(this))?active:"fa");
+                else Toast.makeText(this,s.updateFailed(),Toast.LENGTH_SHORT).show();
+            }
         });
-        dialog.setPositiveButton(action, (d, i) -> downloadPack(pack,null)).show();
     }
 
     @Override protected void onActivityResult(int code,int result,Intent data) {
@@ -473,7 +559,7 @@ public class MainActivity extends Activity {
                 if (pack.stop != 0) return;
                 if (error) Toast.makeText(this, rtl?"نصب نشد. فایل، اتصال و فضای خالی را بررسی کن.":"Check file, connection and free space.", Toast.LENGTH_LONG).show();
                 else if(pack.languages.size()==1) selectLanguage(pack.languages.get(0));
-                else {buildUi(false);packOptions(pack,pack.id);}
+                else {buildUi(false);packAnchor.post(()->packOptions(pack,pack.id));}
             });
         }, "language-pack").start();
     }
@@ -1525,6 +1611,7 @@ public class MainActivity extends Activity {
         updateCancelRequested = true;
         if (transfer != null && transfer.stop == 0) transfer.stop = 1;
         if (transferDialog != null) transferDialog.dismiss();
+        if (menu!=null) menu.dismiss();
         super.onDestroy();
     }
 
@@ -1534,6 +1621,11 @@ public class MainActivity extends Activity {
         // Palette may have changed (dark mode / wallpaper) while away.
         if (p != null && resolvePalette().bg != p.bg) buildUi(false);
         else refreshStatus();
+        LanguagePacks.refresh(this,()->{
+            if(isDestroyed() || isFinishing() || menu!=null || transfer!=null) return;
+            languageCard.removeAllViews();
+            languageCard.addView(makeLanguageCard());
+        });
     }
 
     @Override

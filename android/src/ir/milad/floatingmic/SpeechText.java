@@ -172,9 +172,9 @@ final class SpeechText {
 
         // Work backwards in the original string. Folding can change lengths;
         // never use offsets from the normalized text to cut the transcript.
-        String key = commandKey(cmd);
+        String key = commandKey(cmd.substring(0, commandEnd(cmd)));
         if (key.isEmpty()) return new StopResult(false, t);
-        int end = t.length();
+        int end = commandEnd(t);
         String suffix = "";
         while (end > 0 && suffix.length() < key.length()) {
             while (end > 0 && (separator(t.charAt(end - 1)) || isMark(t.charAt(end - 1)))) end--;
@@ -191,6 +191,17 @@ final class SpeechText {
             end = start;
         }
         return new StopResult(false, t);
+    }
+
+    private static int commandEnd(String text) {
+        int end=text.length();
+        while (end>0) {
+            int cp=text.codePointBefore(end), type=Character.getType(cp);
+            if (type!=Character.OTHER_SYMBOL && type!=Character.MODIFIER_SYMBOL && cp!=0xfe0f
+                    && !(cp<=0xffff && separator((char)cp))) break;
+            end-=Character.charCount(cp);
+        }
+        return end;
     }
 
     private static final java.util.regex.Pattern WORD = java.util.regex.Pattern.compile("[\\p{L}\\p{N}]");

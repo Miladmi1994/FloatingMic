@@ -13,16 +13,18 @@
     $('wifiLabel').textContent=fa?'دانلود فقط با Wi-Fi':'Download over Wi-Fi only';
     $('importPack').textContent=fa?'ورود فایل':'Import file';
     const installed=new Set(['fa']);
-    $('packList').replaceChildren();
+    const rows=[], bad=packs.filter(p=>p.damaged).map(p=>p.id);
+    $('packWarning').hidden=!bad.length;
+    $('packWarning').textContent=(fa?'بستهٔ خراب؛ دوباره دانلود کن: ':'Damaged pack. Download again: ')+bad.join(', ');
     for (const pack of packs) {
       if (pack.installed) for(const lang of pack.langs) installed.add(lang);
       if(![pack.id,...pack.langs.map(label)].join(' ').toLowerCase().includes(search)) continue;
-      $('packList').add(new Option(`${pack.installed?'✓ ':''}${label(pack.langs[0])} / ${pack.id}`,pack.id));
+      rows.push({label:`${pack.damaged?'⚠ ':''}${label(pack.langs[0])} / \u2066${pack.id}\u2069${pack.installed?(fa?' · نصب شده':' · Installed'):''}`,id:pack.id});
     }
-    if (old && [...$('packList').options].some(o=>o.value===old)) $('packList').value=old;
-    $('modelLang').replaceChildren(...Array.from(installed,l=>new Option(label(l),l)));
-    $('modelLang').value=selectedLang;
     $('managePacks').textContent=fa?'مدیریت و دانلود زبان‌ها':'Manage language packs';
+    FloatingMenu.bind($('packList'),rows,old,packUI);
+    FloatingMenu.bind($('modelLang'),Array.from(installed,id=>({id,label:label(id)})),selectedLang,
+      modelLang=>api.updateSettings({modelLang}).then(render,packUI));
     const pack=packs.find(p=>p.id===$('packList').value);
     $('packSearch').disabled=downloading;
     $('getPack').disabled=!pack;
@@ -32,10 +34,9 @@
     $('packList').disabled=downloading;
     $('packProgress').hidden=!downloading;
     $('getPack').textContent=downloading?(fa?'مکث':'Pause'):pack.installed?(fa?'نصب مجدد':'Reinstall'):pack.partial?(fa?'ادامه':'Resume'):(fa?'دانلود':'Download');
-    $('removePack').hidden=!(pack.installed || pack.partial || downloading);
+    $('removePack').hidden=!(pack.installed || pack.partial || pack.damaged || downloading);
     $('removePack').textContent=downloading?(fa?'لغو':'Cancel'):(fa?'حذف بسته':'Remove pack');
   }
-  $('packList').onchange=packUI;
   $('packSearch').oninput=packUI;
   $('wifiOnly').onchange=e=>api.updateSettings({wifiOnly:e.target.checked}).then(render);
   $('voiceEdits').onchange=e=>api.updateSettings({voiceEdits:e.target.value}).then(render);
@@ -43,13 +44,12 @@
     $('voiceEdits').value=currentLang==='fa'?'pause=مکث دیکته\nresume=ادامه دیکته\nnext=پیام بعدی\nword=حذف کلمه آخر\nclear=پاک کن دیکته\nundo=برگردان ویرایش':'pause=pause dictation\nresume=resume dictation\nnext=next message\nword=delete last word\nclear=clear dictation\nundo=undo edit';
     $('voiceEdits').onchange({target:$('voiceEdits')});
   };
-  $('modelLang').onchange=e=>api.updateSettings({modelLang:e.target.value}).then(render);
   api.onPackProgress?.(n=>$('packProgress').value=n);
   async function transfer(remove,local=false) {
     if (downloading) return remove?api.cancelPack():api.pausePack();
     const pack=packs.find(p=>p.id===$('packList').value);
     if (!pack) return;
-    if (remove && selectedLang!=='fa' && pack.langs.includes(selectedLang)) {
+    if (remove && pack.installed && selectedLang!=='fa' && pack.langs.includes(selectedLang)) {
       $('packInfo').textContent=currentLang==='fa'?'اول یک زبان دیگر را انتخاب کن.':'Select another language first.';return;
     }
     downloading=true; $('packProgress').value=0; packUI();
@@ -256,7 +256,16 @@
   }
 
   wireSeg('segUiLang', 'uiLang');
-  if (api.listPacks) api.listPacks().then(list=>{packs=list;packUI();});
+  async function refreshPacks(){
+    if (downloading) return;
+    packs=await api.listPacks();
+    if (selectedLang!=='fa' && !packs.some(p=>p.installed && p.langs.includes(selectedLang))) {
+      render(await api.updateSettings({modelLang:'fa'}));
+    } else packUI();
+  }
+  refreshPacks();
+  window.addEventListener('focus',refreshPacks);
+  $('managePacks').parentElement.ontoggle=e=>{if(e.target.open) refreshPacks();};
   wireSeg('segTheme', 'theme');
   $('resetPosition').onclick = () => api.updateSettings({fieldOffset:null,fallbackPosition:null}).then(render);
   wireSeg('segInsertMode', 'insertMode');

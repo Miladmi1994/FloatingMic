@@ -1,10 +1,10 @@
 # میکروفون شناور برای ویندوز ۱۰ و ۱۱، x64
 
-[English and build instructions](../windows/native/README.md) · [دانلود ۳٫۷](https://github.com/Miladmi1994/FloatingMic/releases/tag/v3.7) · [امنیت](../SECURITY.md)
+[English and build instructions](../windows/native/README.md) · [دانلود ۳٫۸](https://github.com/Miladmi1994/FloatingMic/releases/tag/v3.8) · [امنیت](../SECURITY.md)
 
 ## راه‌اندازی و ارتقا
 
-۱. نسخهٔ قبلی را از منوی کنار ساعت ببند. به‌روزرسان ۳٫۶ مدل انگلیسی داخل ZIP را الزامی می‌داند؛ برای این ارتقا `FloatingMic-Windows.zip` را دستی تهیه کن. هش فایل را بررسی کن. فایل اجرایی امضای Authenticode ندارد.
+۱. برای به‌روزرسانی، از منوی کنار ساعت «تنظیمات» را باز کن و نسخهٔ جدید را بررسی و نصب کن؛ یا نسخهٔ قبلی را از منو ببند و `FloatingMic-Windows.zip` را دستی تهیه کن. هش فایل را بررسی کن. فایل اجرایی امضای Authenticode ندارد.
 
 ۲. کل ZIP را در پوشه‌ای تازه با دسترسی نوشتن استخراج کن. `FloatingMic.exe`، فایل `WebView2Loader.dll` و پوشهٔ `web` را کنار هم نگه دار. برای دسترسی آسان میانبر بساز. برنامه به [WebView2 Evergreen](https://developer.microsoft.com/microsoft-edge/webview2/) و دسترسی میکروفون برای برنامه‌های دسکتاپ نیاز دارد.
 

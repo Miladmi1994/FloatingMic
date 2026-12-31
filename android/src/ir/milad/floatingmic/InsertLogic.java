@@ -23,9 +23,7 @@ import java.util.Set;
  *    never silently turned into an append.
  *  - A separating space is added only between two word characters, so
  *    dictating mid-word or inserting emoji never gains stray spaces.
- *  - Placeholder/hint text is never treated as user text (the Telegram
- *    «Message» bug): hint-equal text, isShowingHintText, or a known
- *    placeholder with the cursor at position 0 all count as empty.
+ *  - Only a reported visible hint is empty. Text alone is ambiguous.
  */
 final class InsertLogic {
 
@@ -64,12 +62,15 @@ final class InsertLogic {
     static String effectiveText(String text, String hint, boolean showingHint,
                                 int selStart) {
         if (text == null || showingHint) return "";
-        if (hint != null && !hint.isEmpty() && text.equals(hint)) return "";
-        // Custom editors may expose the placeholder via getText() with no hint.
-        // Only trust the known-placeholder list when the cursor sits at 0,
-        // so a user who really typed «Message» (cursor at end) keeps it.
-        if (selStart <= 0 && KNOWN_PLACEHOLDERS.contains(text.trim())) return "";
         return text;
+    }
+
+    static int[] fieldSelection(String text, CharSequence hint, int start, int end) {
+        // A collapsed caret at zero could otherwise erase a typed placeholder
+        // in replace-to-end mode. Preserve explicit selections and real carets.
+        if (!text.isEmpty() && start<=0 && end<=0 && ((hint!=null && text.contentEquals(hint))
+                || KNOWN_PLACEHOLDERS.contains(text.trim()))) return new int[]{text.length(),text.length()};
+        return normalizeSelection(text,start,end);
     }
 
     static boolean isValidSelection(int selStart, int selEnd, int textLength) {

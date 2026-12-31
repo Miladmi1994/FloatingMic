@@ -28,6 +28,14 @@ public class LogicTest {
     }
 
     public static void main(String[] args) {
+        for(String phrase:new String[]{"یک ماه گذشت","دو چشم دارد","سه. قلب من","سه\nقلب من"}) emoji(phrase,phrase);
+        emoji("دو تا چشم", "👀👀");
+        punct("colon cancer", "colon cancer");
+        tone("چه میشه", "چه میشه");
+        tone("وای فای قطعه", "وای فای قطعه");
+        eq("whole terms", "با گ شروع میشه", EnglishTerms.apply("با گ شروع میشه", ""));
+        eq("stop and heart", "سلام", SpeechText.checkAutoStop("سلام تمام ❤️", "تمام").text);
+        eq("custom stop", "سلام", SpeechText.checkAutoStop("سلام بس کن! 👩‍💻", "بس کن").text);
         eq("long acronyms", "ChatGPT و CI/CD روی GitHub", EnglishTerms.apply("چت جی پی تی و سی آی سی دی روی گیتهاب", ""));
         eq("suffixes", "API‌ها و pull request‌های من", EnglishTerms.apply("ایپی‌آی‌ها و پول ریکوست‌های من", ""));
         eq("exclude entire phrase", "گیت هاب و گیت‌هاب", EnglishTerms.apply("گیت هاب و گیت‌هاب", "-گیتهاب"));
@@ -173,9 +181,15 @@ public class LogicTest {
         eq("replace first word", "درود دنیا", r.newText);
 
         // placeholder / hint handling (Telegram «Message» bug)
-        eq("hint equal", "", InsertLogic.effectiveText("Message", "Message", false, 0));
+        eq("hint equal", "Message", InsertLogic.effectiveText("Message", "Message", false, 0));
+        for(String typed:new String[]{"Message", "پیام", "Enter your name"}) {
+            int[] caret=InsertLogic.fieldSelection(typed,typed,0,0);
+            eq("ambiguous hint appends",typed+" سلام",InsertLogic.compute(typed,caret[0],caret[1],"سلام").newText);
+            eq("typed equal hint at end",typed,InsertLogic.effectiveText(typed,typed,false,typed.length()));
+            eq("keep explicit selection",0,InsertLogic.fieldSelection(typed,typed,0,typed.length())[0]);
+        }
         eq("showing hint", "", InsertLogic.effectiveText("Message", null, true, 0));
-        eq("known placeholder cursor0", "",
+        eq("known placeholder cursor0", "Message",
                 InsertLogic.effectiveText("Message", null, false, 0));
         eq("typed Message kept", "Message",
                 InsertLogic.effectiveText("Message", null, false, 7));
@@ -277,6 +291,23 @@ public class LogicTest {
         eq("endpoint again after new speech", true, gate.pollEndpoint());
 
         LiveTyping.VoiceGate soft = new LiveTyping.VoiceGate();
+        LiveTyping.VoiceGate fan = new LiveTyping.VoiceGate();
+        for(int i=0;i<120;i++) fan.feed(0.03f+0.001f*(float)Math.sin(i),32);
+        eq("fan stops feeding voice timer",false,fan.voiced());
+        eq("fan endpoint",true,fan.pollEndpoint());
+        for(int i=0;i<110;i++) fan.feed(i%3==0?0.031f:0.043f,32);
+        eq("voice over fan",true,fan.voiced());
+        eq("no premature fan endpoint",false,fan.pollEndpoint());
+        for(int i=0;i<60;i++) fan.feed(0.03f+0.001f*(float)Math.sin(i),32);
+        eq("return to fan",true,fan.pollEndpoint());
+        eq("fan after transcript stops recording",true,fan.noiseTimeout(4500,1500,1000));
+        eq("new speech defers stop",false,fan.noiseTimeout(4500,2000,1000));
+        eq("paused or empty recording",false,fan.noiseTimeout(4500,1000,0));
+        eq("silent room unchanged",false,gate.noiseTimeout(4500,1000,1000));
+        LiveTyping.VoiceGate quiet = new LiveTyping.VoiceGate();
+        for(int i=0;i<120;i++) quiet.feed(i%2==0?0.008f:0.011f,32);
+        eq("quiet speech",true,quiet.voiced());
+        eq("quiet speech not cut",false,quiet.pollEndpoint());
         boolean released = false;
         long heldMs = 0;
         for (int i = 0; i < 100 && !released; i++) {
@@ -483,7 +514,7 @@ public class LogicTest {
         r = InsertLogic.compute("", 0, 0, "سلام");
         eq("hint-empty base insert", "سلام", r.newText);
         eq("hint text with selection indices is empty base", "",
-                InsertLogic.effectiveText("Message", "Message", false, 0));
+                InsertLogic.effectiveText("Message", "Message", true, 0));
         sel = InsertLogic.normalizeSelection("", 0, 7);
         eq("hint selection indices clamp to empty", "0,0",
                 sel[0] + "," + sel[1]);

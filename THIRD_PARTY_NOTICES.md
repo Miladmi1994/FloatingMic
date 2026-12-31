@@ -4,7 +4,7 @@ FloatingMic itself is licensed under **GPL-3.0-or-later** (see [LICENSE](LICENSE
 It bundles / builds on the following third-party components in its releases.
 Both packages include the Persian model, WASM engine and VAD. Other speech
 models and TinyLID are user-initiated downloads from the upstream repository.
-See [model sources and checksums](https://github.com/Miladmi1994/FloatingMic/blob/v3.7/docs/MODELS.md).
+See [model sources and checksums](https://github.com/Miladmi1994/FloatingMic/blob/v3.8/docs/MODELS.md).
 
 | Component | What it is | License | Source |
 |---|---|---|---|

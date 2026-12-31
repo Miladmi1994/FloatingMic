@@ -1,5 +1,5 @@
 // Emoji voice commands — Persian + English transcript post-processing.
-// Shared verbatim by the Electron renderer (window.EmojiCommands) and the
+// Shared verbatim by both WebViews (window.EmojiCommands) and the
 // Node tests (module.exports), same UMD pattern as engine.js.
 //
 // Recognised forms (count = Persian number word or digit, 1..100):
@@ -419,6 +419,7 @@
     var i = 0;
     while (i < words.length) {
       var cmd = parseCommand(words, i) || parseCommandEn(words, i);
+      if (cmd && tokens.slice(words[i].tok,words[cmd.endWord-1].tok).some(t=>/[.!?؟؛;…\r\n]/.test(t.sep))) cmd=null;
       if(cmd && typeof cmd.text!=='string') cmd=null;
       if (cmd) {
         spans.push({
