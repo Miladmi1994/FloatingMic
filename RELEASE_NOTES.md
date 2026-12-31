@@ -1,3 +1,36 @@
+## میکروفون شناور ۳٫۸٫۲ برای اندروید
+
+**نسخهٔ اصلاحی ۳٫۸٫۲:** قرص ضبط حالا موج ریکوردری دارد، دیکته دقیقاً سر جای کرسر می‌نشیند و ویرایش دستی یا اینتر وسط دیکته دیگر تایپ را متوقف نمی‌کند.
+
+### اصلاحات ۳٫۸٫۲
+
+- **موج ریکوردری:** قرص ضبط با ۱۲ میلهٔ موج زنده از دامنهٔ واقعی صدا حرکت می‌کند؛ مشکی‌وسفید، در هر دو تم و هر دو سمت لبه.
+- **کرسر وسط متن:** دیکته دیگر همیشه به آخر متن اضافه نمی‌شود؛ در حالت درج بین متن می‌نشیند و در حالت جایگزینی از کرسر تا آخر را عوض می‌کند. متن انتخاب‌شده هم همان‌جا جایگزین می‌شود.
+- **ویرایش دستی وسط دیکته:** اگر وسط ضبط کلمه‌ای را دستی پاک یا اصلاح کنی، تایپ از کرسر خودت ادامه پیدا می‌کند و اصلاحت بازنویسی نمی‌شود.
+- **اینتر دستی وسط دیکته:** رفتن به پاراگراف جدید وسط ضبط دیگر تایپ را نمی‌کشد؛ ادامه در پاراگراف تازه نوشته می‌شود.
+
+### ارتقا از ۳٫۸٫۱
+
+- **اندروید ۸+:** در «تنظیمات» به‌روزرسانی را بررسی و نصب کن، یا `FloatingMic-3.8.2.apk` را روی نسخهٔ رسمی ۳٫۸٫۱ نصب کن. حذف نسخهٔ قبلی لازم نیست؛ امضای رسمی از ۳٫۲ ثابت مانده و تنظیمات و بسته‌های زبان حفظ می‌شوند.
+- **ویندوز:** در این نسخه تغییری ندارد؛ همان `FloatingMic-Windows.zip` انتشار ۳٫۸٫۱ معتبر است.
+
+هش فایل‌ها را با `SHA256SUMS` مقایسه کن. اگر ابزار امنیتی هشدار بدافزار داد نصب را متوقف کن. [امنیت و مجوزها](https://github.com/Miladmi1994/FloatingMic/blob/v3.8.2/SECURITY.md)
+
+### FloatingMic 3.8.2
+
+**3.8.2 hotfix (Android):** recorder-style waveform on the recording pill, dictation now lands at the cursor instead of always appending at the end, and manual edits or Enter mid-dictation no longer kill typing.
+
+- **Waveform:** the recording pill shows 12 live bars driven by real microphone level, black/white, both themes and both screen edges.
+- **Mid-text cursor:** dictation inserts between text in insert mode and replaces from the cursor in replace mode; a selection is replaced in place.
+- **Manual edit mid-dictation:** deleting or correcting a word by hand while recording rebases the session to your cursor; typing continues and your correction is never overwritten.
+- **Manual Enter mid-dictation:** starting a new paragraph while recording no longer stops typing; dictation continues in the new paragraph.
+
+**Upgrade from 3.8.1:** use Check for updates in Settings, or install `FloatingMic-3.8.2.apk` over the signed 3.8.1 release. No uninstall needed; the official signing certificate is unchanged since 3.2 and settings and language packs are preserved. Windows is unchanged in this release; the 3.8.1 `FloatingMic-Windows.zip` remains current. Check `SHA256SUMS`. Stop if your security software reports malware.
+
+**Testing note:** Android logic suite 475/475 (27 new cursor/manual-edit scenarios) and Windows suite 329/329 passed; the APK was built and signature-verified. Physical Android device testing remains recommended.
+
+---
+
 ## میکروفون شناور ۳٫۸٫۱ برای اندروید و ویندوز
 
 **نسخهٔ اصلاحی ۳٫۸٫۱:** این نسخه مشکل تایپ پیوسته و متن راهنمای کادر را برطرف می‌کند و مطمئن می‌شود پردازش جدید اعداد و کارت پس از به‌روزرسانی بارگذاری شود.

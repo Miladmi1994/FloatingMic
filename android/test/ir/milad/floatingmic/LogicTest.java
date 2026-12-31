@@ -773,9 +773,135 @@ public class LogicTest {
         eq("stop rejects oversize", "", SpeechText.normalizeCommand("12345678901234567890123456789012345678901"));
         testStopGate();
         testContinuous();
+        testLiveSession();
         testReleases();
         System.out.println("LogicTest: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
+    }
+
+    // --- live session: cursor / manual edit / Enter rebase ---
+    // Simulates a field: plan() against current field text+selection,
+    // then the planned result becomes the field (cursor at result).
+    private static String applyPlan(InsertLogic.LiveSession session,
+            String clean, boolean isFinal, String field, int selStart, int selEnd) {
+        InsertLogic.LiveSession.Plan plan =
+                session.plan(clean, isFinal, !clean.isEmpty(), field, selStart, selEnd);
+        if (plan == null) return field;
+        session.commit(plan, clean);
+        return plan.result.newText;
+    }
+
+    private static void testLiveSession() {
+        String tail = "سلام دنیا خوبی"; // cursor 4 = after «سلام»
+        // Middle cursor, insert mode: suffix preserved, partials grow in place.
+        InsertLogic.LiveSession s = new InsertLogic.LiveSession(
+                tail, 4, 4, InsertLogic.MODE_INSERT);
+        String field = applyPlan(s, "رفیق", false, tail, 4, 4);
+        eq("session insert middle", "سلام رفیق دنیا خوبی", field);
+        field = applyPlan(s, "رفیق جان", false, field, 9, 9);
+        eq("session insert middle grows", "سلام رفیق جان دنیا خوبی", field);
+        field = applyPlan(s, "رفیق جانم", true, field, 13, 13);
+        eq("session insert middle final", "سلام رفیق جانم دنیا خوبی", field);
+
+        // Middle cursor, replace-to-end (default): tail replaced.
+        s = new InsertLogic.LiveSession(tail, 4, 4, InsertLogic.MODE_REPLACE_TO_END);
+        field = applyPlan(s, "رفیق", false, tail, 4, 4);
+        eq("session replace middle", "سلام رفیق", field);
+        field = applyPlan(s, "رفیق جان", true, field, 9, 9);
+        eq("session replace middle final", "سلام رفیق جان", field);
+
+        // Selection range at start: replaced in both modes, tail kept.
+        for (int mode : new int[]{InsertLogic.MODE_REPLACE_TO_END,
+                InsertLogic.MODE_INSERT}) {
+            s = new InsertLogic.LiveSession(tail, 5, 9, mode);
+            field = applyPlan(s, "رفیق", false, tail, 5, 9);
+            eq("session selection mode " + mode, "سلام رفیق خوبی", field);
+        }
+
+        // Manual delete mid-dictation: typing continues at the user's
+        // cursor, deleted word stays deleted, nothing duplicated.
+        s = new InsertLogic.LiveSession("", 0, 0, InsertLogic.MODE_INSERT);
+        field = applyPlan(s, "سلام رفیق خوبی", false, "", 0, 0);
+        eq("session before manual delete", "سلام رفیق خوبی", field);
+        field = "سلام خوبی"; // user deleted «رفیق », cursor after «سلام »
+        field = applyPlan(s, "سلام رفیق خوبی جان", false, field, 5, 5);
+        eq("session manual delete continues", "سلام جان خوبی", field);
+        field = applyPlan(s, "سلام رفیق خوبی جانم", true, field, 9, 9);
+        eq("session manual delete final", "سلام جانم خوبی", field);
+
+        // Manual correction mid-dictation: correction never overwritten.
+        s = new InsertLogic.LiveSession("", 0, 0, InsertLogic.MODE_INSERT);
+        field = applyPlan(s, "سلام رفیق", false, "", 0, 0);
+        field = "سلام حاجی"; // user corrected the last word, cursor at end
+        field = applyPlan(s, "سلام رفیق جان", false, field, 9, 9);
+        eq("session manual correction continues", "سلام حاجی جان", field);
+
+        // Manual Enter mid-dictation: new paragraph, no leading space.
+        s = new InsertLogic.LiveSession("", 0, 0, InsertLogic.MODE_INSERT);
+        field = applyPlan(s, "سلام رفیق", false, "", 0, 0);
+        field = "سلام رفیق\n"; // user pressed Enter, cursor after it
+        field = applyPlan(s, "سلام رفیق خوبی", false, field, 10, 10);
+        eq("session manual enter continues", "سلام رفیق\nخوبی", field);
+        field = applyPlan(s, "سلام رفیق خوبی جان", true, field, 14, 14);
+        eq("session manual enter final", "سلام رفیق\nخوبی جان", field);
+
+        // Manual edit in replace-to-end mode must not delete the tail
+        // the user kept after their cursor.
+        s = new InsertLogic.LiveSession(tail, 4, 4, InsertLogic.MODE_REPLACE_TO_END);
+        field = applyPlan(s, "رفیق", false, tail, 4, 4); // tail replaced
+        field = "سلام رفیق دنیا"; // user re-typed a tail, cursor after «رفیق»
+        field = applyPlan(s, "رفیق جان", false, field, 9, 9);
+        eq("session rebase keeps tail", "سلام رفیق جان دنیا", field);
+
+        // Cursor move mid-session (tap to start): suffix lands there.
+        s = new InsertLogic.LiveSession(tail, 4, 4, InsertLogic.MODE_INSERT);
+        field = applyPlan(s, "رفیق", false, tail, 4, 4);
+        field = applyPlan(s, "رفیق جان", false, field, 0, 0);
+        eq("session cursor move continues", "جان سلام رفیق دنیا خوبی", field);
+
+        // Range selection mid-session: suffix replaces the selection.
+        s = new InsertLogic.LiveSession(tail, 4, 4, InsertLogic.MODE_INSERT);
+        field = applyPlan(s, "رفیق", false, tail, 4, 4);
+        field = applyPlan(s, "رفیق جان", false, field, 5, 9);
+        eq("session selection move continues", "سلام جان دنیا خوبی", field);
+
+        // Editor ignores ACTION_SET_SELECTION (cursor stuck at end):
+        // no false rebase, no duplication, text stays at the cursor.
+        s = new InsertLogic.LiveSession(tail, 4, 4, InsertLogic.MODE_INSERT);
+        field = applyPlan(s, "رفیق", false, tail, 4, 4);
+        field = applyPlan(s, "رفیق جان", false, field,
+                field.length(), field.length());
+        eq("session selection-ignoring editor", "سلام رفیق جان دنیا خوبی", field);
+
+        // Empty final / cancel without manual edit restore the original.
+        s = new InsertLogic.LiveSession(tail, 5, 9, InsertLogic.MODE_REPLACE_TO_END);
+        field = applyPlan(s, "رفیق", false, tail, 5, 9);
+        InsertLogic.LiveSession.Plan plan =
+                s.plan("", true, true, field, 9, 9);
+        eq("session empty final restores", tail, plan.result.newText);
+        eq("session empty final restores sel", "5,9",
+                plan.result.cursor + "," + plan.result.cursorEnd);
+        eq("session cancel restores", tail, s.cancelResult().newText);
+
+        // Empty final / cancel after manual edit leave the field alone.
+        s = new InsertLogic.LiveSession("", 0, 0, InsertLogic.MODE_INSERT);
+        field = applyPlan(s, "سلام رفیق", false, "", 0, 0);
+        field = "سلام حاجی";
+        plan = s.plan("سلام رفیق", true, true, field, 9, 9);
+        eq("session final after edit keeps field", "سلام حاجی", plan.result.newText);
+        eq("session cancel after edit is null", null, s.cancelResult());
+
+        // ASR retraction (partial back to empty) restores the original.
+        s = new InsertLogic.LiveSession(tail, 4, 4, InsertLogic.MODE_INSERT);
+        field = applyPlan(s, "رفیق", false, tail, 4, 4);
+        field = applyPlan(s, "", false, field, 9, 9);
+        eq("session retraction restores", tail, field);
+
+        // stripCommitted: suffix only, ASR revision, retraction.
+        eq("strip suffix", "جان", InsertLogic.stripCommitted("سلام رفیق", "سلام رفیق جان"));
+        eq("strip revision", "م جان", InsertLogic.stripCommitted("سلام رفیق", "سلام رفیقم جان"));
+        eq("strip retracted", "", InsertLogic.stripCommitted("سلام رفیق", "سلام"));
+        eq("strip empty committed", "سلام", InsertLogic.stripCommitted("", "سلام"));
     }
 
     private static void testContinuous() {

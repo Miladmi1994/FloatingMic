@@ -402,7 +402,10 @@ public class OverlayService extends Service {
                     int h = dp(56);
                     return new int[]{w, h, (sw - w) / 2, dp(14)};
                 }
-                int w = dp(ui == Ui.EXPANDED_IDLE ? 104 : 132);
+                // Recording pill is wider: stop + timer + live
+                // waveform + dot (recorder-style, both themes).
+                int w = dp(ui == Ui.EXPANDED_IDLE ? 104
+                        : ui == Ui.RECORDING ? 196 : 132);
                 if (ui == Ui.DONE) w = dp(72);
                 int h = dp(edgeSize == ThemePrefs.EDGE_SMALL ? 50
                         : edgeSize == ThemePrefs.EDGE_LARGE ? 62 : 56);
@@ -1393,8 +1396,13 @@ public class OverlayService extends Service {
                     inserted = InsertAccessibilityService.finishLive(t);
                 }
                 liveBegan = false;
-                if (!startedLive && !continued && snapshotStart != null
-                        && snapshotStart.sameField(snapshotFinish) && snapshotStart.text.equals(snapshotFinish.text)) {
+                if (!startedLive && !continued
+                        && (snapshotStart != null || snapshotFinish != null)) {
+                    // Live never began (no field at tap time): the
+                    // one-shot insert still honours the snapshot
+                    // cursor/selection instead of appending. The old
+                    // same-field + identical-text gate refused exactly
+                    // the cases where the field had changed meanwhile.
                     inserted = InsertAccessibilityService.tryInsert(
                             t, snapshotStart, snapshotFinish, insertMode);
                 }

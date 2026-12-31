@@ -434,6 +434,222 @@ final class InsertLogic {
         return wrote && sameEditor && expected != null && !expected.isEmpty() && "".equals(current);
     }
 
+    /**
+     * The part of a cumulative transcript that is not already in the
+     * field. After a manual-edit rebase the words dictated so far are
+     * committed (the user may have corrected/deleted them by hand), so
+     * only the suffix beyond them may be inserted again. An ASR
+     * revision of the committed part is ignored the same way: the
+     * common prefix is committed, the rest is new.
+     */
+    static String stripCommitted(String committed, String clean) {
+        if (clean == null) return "";
+        if (committed == null || committed.isEmpty()) return clean;
+        int max = Math.min(committed.length(), clean.length());
+        int common = 0;
+        while (common < max && committed.charAt(common) == clean.charAt(common)) {
+            common++;
+        }
+        if (common == clean.length()) return ""; // retracted / nothing new
+        String suffix = clean.substring(common);
+        // The separating space is re-added by the insert spacing rules
+        // when (and only when) one belongs there — after a manual
+        // Enter it must not reappear at the paragraph start.
+        int i = 0;
+        while (i < suffix.length()
+                && (suffix.charAt(i) == ' ' || suffix.charAt(i) == '\t')) i++;
+        return suffix.substring(i);
+    }
+
+    /**
+     * One live dictation session as pure state (no Android imports).
+     *
+     * The field text is always recomputed from {@link #baseText} + the
+     * dictated region, so partials only ever replace the provisional
+     * region. The old guard stopped live typing entirely when the
+     * field no longer showed exactly what we last wrote — which is
+     * precisely what happens when the user manually deletes/corrects
+     * a word or presses Enter mid-dictation, and typing then died for
+     * the rest of the session. Instead, an external change REBASES
+     * the session: the field as the user left it becomes the new
+     * base, their cursor/selection becomes the new dictated region,
+     * the transcript so far is committed (never re-inserted, never
+     * overwritten), and dictation continues from there in insert
+     * mode (a manual edit must never cause the tail after the cursor
+     * to be deleted by replace-to-end). A bare cursor move after
+     * provisional text is in the field rebases the same way.
+     */
+    static final class LiveSession {
+        String baseText;
+        int selStart, selEnd;   // dictated region in baseText
+        int mode;               // MODE_*; forced to MODE_INSERT on rebase
+        String expectedText;    // what the field should currently show
+        boolean wrote;          // our provisional text is in the field
+        boolean stableSeen;
+        int displaySelEnd;      // region end the field currently displays
+        boolean rebased;        // user intervened: cancel must not restore
+
+        private final String origBase;
+        private final int origSelStart, origSelEnd;
+        private String committedTranscript = ""; // already in field (post-rebase)
+        private String lastFullTranscript = "";  // last cumulative clean applied
+        private int lastCursor, lastCursorEnd;   // cursor our last write set
+        private boolean selectionHonoured;       // editor applied our selection
+
+        LiveSession(String baseText, int selStart, int selEnd, int mode) {
+            this.baseText = baseText == null ? "" : baseText;
+            int[] sel = normalizeSelection(this.baseText, selStart, selEnd);
+            if (!usable(sel)) sel = new int[]{this.baseText.length(),
+                    this.baseText.length()};
+            this.selStart = sel[0];
+            this.selEnd = sel[1];
+            this.mode = mode;
+            this.expectedText = this.baseText;
+            this.displaySelEnd = sel[1];
+            this.origBase = this.baseText;
+            this.origSelStart = sel[0];
+            this.origSelEnd = sel[1];
+            this.lastCursor = sel[0];
+            this.lastCursorEnd = sel[1];
+        }
+
+        /** A planned field write; {@link #commit} after it lands. */
+        static final class Plan {
+            final Result result;
+            final int displaySelEnd;
+            final String effective; // transcript part actually inserted
+            final boolean rebasedNow;
+            Plan(Result result, int displaySelEnd, String effective,
+                 boolean rebasedNow) {
+                this.result = result;
+                this.displaySelEnd = displaySelEnd;
+                this.effective = effective;
+                this.rebasedNow = rebasedNow;
+            }
+        }
+
+        /**
+         * Plan the next partial/final write given the field as it is
+         * NOW (text + live selection). Returns null when there is
+         * nothing to write (no speech yet, or nothing new after a
+         * manual edit). External edits / cursor moves rebase first.
+         */
+        Plan plan(String clean, boolean isFinal, boolean stable,
+                  String fieldText, int fieldSelStart, int fieldSelEnd) {
+            if (clean == null) clean = "";
+            if (stable && !clean.isEmpty()) stableSeen = true;
+            boolean rebasedNow = false;
+            if (fieldText != null && !fieldText.equals(expectedText)) {
+                rebase(fieldText, fieldSelStart, fieldSelEnd);
+                rebasedNow = true;
+            } else if (fieldText != null && wrote) {
+                int[] live = normalizeSelection(fieldText,
+                        fieldSelStart, fieldSelEnd);
+                if (usable(live)) {
+                    if (live[0] == lastCursor && live[1] == lastCursorEnd) {
+                        selectionHonoured = true;
+                    } else if (isUserCursorMove(live, fieldText.length())) {
+                        rebase(fieldText, live[0], live[1]);
+                        rebasedNow = true;
+                    }
+                }
+            }
+            String effective = stripCommitted(committedTranscript, clean);
+            if (effective.isEmpty() && !isFinal) {
+                if (committedTranscript.isEmpty() && wrote) {
+                    // ASR retracted everything: restore the original
+                    // text + selection (provisional region cleared).
+                    Result r = finalResult(baseText, selStart, selEnd, "", mode);
+                    return new Plan(r, selEnd, "", rebasedNow);
+                }
+                // Nothing dictated yet, or nothing new since the user
+                // took over: leave the field exactly as they left it.
+                return null;
+            }
+            Result r = isFinal
+                    ? finalResult(baseText, selStart, selEnd, effective, mode)
+                    : liveUpdate(baseText, selStart, selEnd, effective,
+                            mode, stableSeen);
+            int newDisplaySelEnd = (!isFinal && effective.isEmpty())
+                    ? selEnd
+                    : dictationRange(baseText, selStart, selEnd, mode,
+                            isFinal || stableSeen)[1];
+            return new Plan(r, newDisplaySelEnd, effective, rebasedNow);
+        }
+
+        /** Record a landed write. */
+        void commit(Plan plan, String clean) {
+            expectedText = plan.result.newText;
+            if (!plan.effective.isEmpty()) wrote = true;
+            if (plan.result.newText.equals(baseText) && !rebased) {
+                wrote = false; // empty partial/final restored the original
+            }
+            displaySelEnd = plan.displaySelEnd;
+            lastFullTranscript = clean == null ? "" : clean;
+            lastCursor = plan.result.cursor;
+            lastCursorEnd = plan.result.cursorEnd;
+        }
+
+        private void rebase(String fieldText, int fieldSelStart,
+                            int fieldSelEnd) {
+            int[] live = normalizeSelection(fieldText,
+                    fieldSelStart, fieldSelEnd);
+            if (!usable(live)) {
+                // No usable selection: continue where the edit ended.
+                Diff d = diff(expectedText, fieldText);
+                int pos = d.prefix + d.inserted.length();
+                live = new int[]{pos, pos};
+            }
+            baseText = fieldText;
+            selStart = live[0];
+            selEnd = live[1];
+            expectedText = fieldText;
+            displaySelEnd = live[1];
+            committedTranscript = lastFullTranscript;
+            mode = MODE_INSERT; // never delete a tail the user kept
+            rebased = true;
+            lastCursor = live[0];
+            lastCursorEnd = live[1];
+        }
+
+        /**
+         * Is a changed live selection the user moving the cursor, or
+         * the editor ignoring our ACTION_SET_SELECTION? SET_TEXT
+         * leaves the cursor collapsed at the very end, so that exact
+         * shape is the artifact — unless this editor has honoured our
+         * selection before, in which case any deviation is the user.
+         * A range selection or a mid-text cursor can only be the user.
+         */
+        private boolean isUserCursorMove(int[] live, int fieldLength) {
+            if (selectionHonoured) return true;
+            if (live[1] > live[0]) return true;
+            return live[0] < fieldLength;
+        }
+
+        /**
+         * What cancel should restore, or null to leave the field
+         * alone (the user edited it by hand — restoring the original
+         * would erase their correction).
+         */
+        Result cancelResult() {
+            if (rebased) return null;
+            return new Result(origBase, origSelStart, origSelEnd);
+        }
+
+        /** Message sent/cleared: fresh base for the next message. */
+        void resetForNextMessage() {
+            baseText = "";
+            selStart = selEnd = displaySelEnd = 0;
+            expectedText = "";
+            wrote = false;
+            stableSeen = false;
+            rebased = false;
+            committedTranscript = "";
+            lastFullTranscript = "";
+            lastCursor = lastCursorEnd = 0;
+        }
+    }
+
     /** Minimal changed region between two field texts. */
     static final class Diff {
         final int prefix;      // common prefix length (unchanged head)

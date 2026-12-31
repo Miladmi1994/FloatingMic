@@ -89,7 +89,13 @@ public class InsertAccessibilityService extends AccessibilityService {
         }
 
         boolean sameField(Snapshot other) {
-            if (other == null || windowId != other.windowId) return false;
+            // No windowId gate: window ids change when the keyboard
+            // opens/closes or the app window is recreated, and gating
+            // on them discarded the touch-down snapshot (with the
+            // user's cursor) exactly when it mattered, turning the
+            // dictation into an append at the end. Package + view id /
+            // class / bounds / text decide (InsertLogic.sameField).
+            if (other == null) return false;
             return InsertLogic.sameField(
                     packageName, viewId, className, boundsArray(), text,
                     other.packageName, other.viewId, other.className,
@@ -150,7 +156,13 @@ public class InsertAccessibilityService extends AccessibilityService {
                     && SystemClock.elapsedRealtime() - t.capturedAtMs
                             <= TRACKED_MAX_AGE_MS;
             if (!trackedFresh) return raw;
-            if (raw == null) return t;
+            // Raw capture failed: the tracked copy is only intent if
+            // it is recent — a minutes-old snapshot would resurrect a
+            // cursor the user has long since moved away from.
+            if (raw == null) {
+                return SystemClock.elapsedRealtime() - t.capturedAtMs <= 60_000
+                        ? t : null;
+            }
             if (!raw.sameField(t)) return raw;
             int[] sel = InsertLogic.mergeCaptureSelection(
                     raw.text, raw.selStart, raw.selEnd,
@@ -187,23 +199,16 @@ public class InsertAccessibilityService extends AccessibilityService {
     // ---------- live streaming provisional text ----------
 
     /**
-     * State of one live dictation: the original field text + selection are
-     * frozen at begin; every partial recomputes the field text from that
-     * base (InsertLogic.liveUpdate), so only the provisional region ever
-     * changes and surrounding text is preserved. If the field no longer
-     * shows exactly what we last wrote (user/app edited it), live updates
-     * stop rather than clobber the edit.
+     * State of one live dictation. The pure session math lives in
+     * InsertLogic.LiveSession: partials recompute the field from the
+     * frozen base + selection, and a manual edit / Enter / cursor
+     * move mid-dictation rebases the session onto the field as the
+     * user left it instead of killing live typing.
      */
     private static final class Live {
         Snapshot field;
-        String baseText;
-        int selStart, selEnd; // original selection/cursor (cancel restores it)
-        int mode;             // InsertLogic.MODE_*
-        boolean stableSeen;   // first visible text arrived: apply the chosen mode
-        int displaySelEnd;    // range end the field currently displays
-        String expectedText; // what the field should currently show
-        boolean wrote;       // provisional text currently in the field
-        boolean broken;      // live updating stopped (edit/failure)
+        InsertLogic.LiveSession session;
+        boolean broken;      // live updating stopped (write failure)
         Runnable nextMessage;
         boolean continued;
         // Cached field node (owned copy): partial updates refresh this
@@ -244,7 +249,7 @@ public class InsertAccessibilityService extends AccessibilityService {
     /** True if provisional text is sitting in the field (even if live broke). */
     public static boolean hasLiveProvisional() {
         InsertAccessibilityService s = instance;
-        return s != null && s.live != null && s.live.wrote;
+        return s != null && s.live != null && s.live.session.wrote;
     }
 
     /**
@@ -302,8 +307,15 @@ public class InsertAccessibilityService extends AccessibilityService {
         if (t == null) return false;
         try {
             Snapshot now = snapshotOf(t.node);
-            if (atStart != null && (!atStart.sameField(now) || !atStart.text.equals(now.text))) return false;
-            Snapshot snap = atStart;
+            // A snapshot for a different field is ignored for
+            // selection purposes, but live dictation still begins on
+            // the field that is actually focused — refusing to begin
+            // (the old behaviour on any text/field mismatch) dropped
+            // the session to a clipboard/append fallback and lost
+            // the cursor. A same-field snapshot whose text changed
+            // meanwhile is handled by chooseDictationSelection.
+            Snapshot snap = atStart != null && atStart.sameField(now)
+                    ? atStart : null;
             // The touch-down snapshot is the intent: it wins over a
             // live selection the overlay tap may have collapsed to the
             // end while the original text stayed unchanged.
@@ -314,14 +326,8 @@ public class InsertAccessibilityService extends AccessibilityService {
                     snap == null ? -1 : snap.selEnd);
             Live l = new Live();
             l.field = now;
-            l.baseText = now.text;
-            l.selStart = sel[0];
-            l.selEnd = sel[1];
-            l.mode = mode;
-            l.stableSeen = false;
-            l.displaySelEnd = sel[1];
-            l.expectedText = now.text;
-            l.wrote = false;
+            l.session = new InsertLogic.LiveSession(
+                    now.text, sel[0], sel[1], mode);
             l.broken = false;
             l.node = AccessibilityNodeInfo.obtain(t.node);
             live = l;
@@ -334,12 +340,10 @@ public class InsertAccessibilityService extends AccessibilityService {
     // Messengers usually expose Send as an empty editor, not a send event.
     // Rebase only the original focused node; never follow focus into another field.
     private boolean rebaseEmpty(Live l, AccessibilityNodeInfo node, String current) {
-        if (l.nextMessage == null || l.broken || !InsertLogic.messageCleared(l.wrote,
-                node.equals(l.node) && eqPkg(node, l.field), l.expectedText, current)) return false;
+        if (l.nextMessage == null || l.broken || !InsertLogic.messageCleared(l.session.wrote,
+                node.equals(l.node) && eqPkg(node, l.field), l.session.expectedText, current)) return false;
         l.field = snapshotOf(node);
-        l.baseText = l.expectedText = "";
-        l.selStart = l.selEnd = l.displaySelEnd = 0;
-        l.stableSeen = l.wrote = false;
+        l.session.resetForNextMessage();
         l.continued = true;
         tracked = null;
         l.nextMessage.run();
@@ -353,7 +357,7 @@ public class InsertAccessibilityService extends AccessibilityService {
         Live l = s == null ? null : s.live;
         if (l == null || l.nextMessage == null) return;
         try {
-            if (!l.broken && l.wrote && l.node != null && l.node.refresh() && s.isDictationField(l.node)) {
+            if (!l.broken && l.session.wrote && l.node != null && l.node.refresh() && s.isDictationField(l.node)) {
                 s.rebaseEmpty(l, l.node, s.effectiveTextOf(l.node,
                         l.node.getTextSelectionStart(), l.node.getTextSelectionEnd()));
             }
@@ -368,37 +372,11 @@ public class InsertAccessibilityService extends AccessibilityService {
         Live l = live;
         if (l == null) return false;
         // A broken live session stops partials, but the final commit
-        // gets one recovery pass: if the field still shows exactly our
-        // provisional text, the break was transient (focus/window
-        // hiccup) and the final text still lands at the cursor /
-        // over the selection instead of falling back to the clipboard.
+        // gets one recovery pass (focus/window hiccup, or a manual
+        // edit the session rebases onto) so the final text still
+        // lands at the cursor instead of falling back to clipboard.
         if (l.broken && !isFinal) return false;
-        if (stable) l.stableSeen = true;
         String clean = text == null ? "" : text;
-        // Nothing dictated yet and nothing written: leave field untouched.
-        if (clean.isEmpty() && !l.wrote && !isFinal) return true;
-
-        // Empty final = restore original text + selection (never
-        // delete what the user had selected); otherwise replace only
-        // the dictated region, preserving surrounding text.
-        InsertLogic.Result r = isFinal
-                ? InsertLogic.finalResult(l.baseText, l.selStart, l.selEnd,
-                        clean, l.mode)
-                : InsertLogic.liveUpdate(l.baseText, l.selStart, l.selEnd,
-                        clean, l.mode, l.stableSeen);
-        // Range end the field will display after this write (the tail
-        // only disappears once stable/final in replace-to-end mode;
-        // an empty partial shows the untouched original again).
-        final int newDisplaySelEnd = (!isFinal && clean.isEmpty())
-                ? l.selEnd
-                : InsertLogic.dictationRange(l.baseText, l.selStart, l.selEnd,
-                        l.mode, isFinal || l.stableSeen)[1];
-        // Diff vs what the field should already show: empty = no IPC.
-        // (A11y has no replace-region action, so a non-empty diff is
-        // still applied with one SET_TEXT; see InsertLogic.diff.)
-        if (!isFinal && InsertLogic.diff(l.expectedText, r.newText).isEmpty()) {
-            return true;
-        }
 
         AccessibilityNodeInfo target = null;
         Target acquired = null;
@@ -435,14 +413,23 @@ public class InsertAccessibilityService extends AccessibilityService {
         }
         boolean ok = false;
         try {
-            String nowText = effectiveTextOf(target,
-                    target.getTextSelectionStart(), target.getTextSelectionEnd());
-            if (!InsertLogic.liveGuardOk(nowText, l.expectedText)) {
-                if (!isFinal && original && rebaseEmpty(l, target, nowText)) return true;
-                // User/app edited the field mid-dictation: stop, don't clobber.
-                l.broken = true;
-                return false;
+            int fieldSelStart = target.getTextSelectionStart();
+            int fieldSelEnd = target.getTextSelectionEnd();
+            String nowText = effectiveTextOf(target, fieldSelStart, fieldSelEnd);
+            // Message sent mid-dictation (field cleared): continuous
+            // mode rebases onto the empty field for the next message.
+            if (!isFinal && original && rebaseEmpty(l, target, nowText)) {
+                return true;
             }
+            // Plan against the field as it is NOW. A manual delete /
+            // correction / Enter / cursor move since our last write
+            // rebases the session (see LiveSession) instead of the
+            // old guard that killed live typing for the session.
+            InsertLogic.LiveSession.Plan plan = l.session.plan(
+                    clean, isFinal, stable, nowText,
+                    fieldSelStart, fieldSelEnd);
+            if (plan == null) return true; // nothing new to write
+            InsertLogic.Result r = plan.result;
             if (r.newText.equals(nowText)) {
                 ok = true; // already showing exactly this
                 if (isFinal) setSelection(target, r.cursor, r.cursorEnd);
@@ -456,9 +443,9 @@ public class InsertAccessibilityService extends AccessibilityService {
                     // editors; put it back at the dictated region's end
                     // (or restore the original selection on empty final).
                     setSelection(target, r.cursor, r.cursorEnd);
-                    // Partials trust SET_TEXT's result (the next partial's
-                    // guard re-reads the field anyway); only the final
-                    // write pays for a verify refresh + paste fallback.
+                    // Partials trust SET_TEXT's result (the next partial
+                    // re-reads the field anyway); only the final write
+                    // pays for a verify refresh + paste fallback.
                     ok = !isFinal || verifyText(target, r.newText);
                     if (ok && isFinal) {
                         // Verify refresh / editor re-layout may have
@@ -474,16 +461,12 @@ public class InsertAccessibilityService extends AccessibilityService {
                 if (!ok && isFinal) {
                     // Last resort for the final text: select the provisional
                     // region and paste over it.
-                    ok = pasteOverProvisional(target, l, r, isFinal && clean.isEmpty());
+                    ok = pasteOverProvisional(target, l, r,
+                            plan.effective.isEmpty() && !l.session.rebased);
                 }
             }
             if (ok) {
-                l.expectedText = r.newText;
-                // Provisional state = field differs from the original
-                // (covers a selection provisionally deleted by an
-                // empty partial, which cancel must still restore).
-                l.wrote = !r.newText.equals(l.baseText);
-                l.displaySelEnd = newDisplaySelEnd;
+                l.session.commit(plan, clean);
                 l.broken = false;
             } else {
                 l.broken = true;
@@ -507,17 +490,17 @@ public class InsertAccessibilityService extends AccessibilityService {
         if (!ThemePrefs.copyClipboard(this)) return false;
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) return false;
-        int provStart = l.mode == InsertLogic.MODE_APPEND ? l.baseText.length() : l.selStart;
+        int provStart = l.session.mode == InsertLogic.MODE_APPEND ? l.session.baseText.length() : l.session.selStart;
         // Region currently shown: what we last wrote (displaySelEnd),
         // or — nothing written yet — the final range itself, so paste
         // still replaces cursor -> end in replace-to-end mode.
-        int rangeEnd = l.wrote ? l.displaySelEnd
-                : InsertLogic.dictationRange(l.baseText, l.selStart, l.selEnd,
-                        l.mode, true)[1];
-        int provEnd = l.expectedText.length()
-                - (l.baseText.length() - rangeEnd);
+        int rangeEnd = l.session.wrote ? l.session.displaySelEnd
+                : InsertLogic.dictationRange(l.session.baseText, l.session.selStart, l.session.selEnd,
+                        l.session.mode, true)[1];
+        int provEnd = l.session.expectedText.length()
+                - (l.session.baseText.length() - rangeEnd);
         if (provEnd < provStart) provEnd = provStart;
-        if (!selectForPaste(node, provStart, provEnd, l.expectedText)) return false;
+        if (!selectForPaste(node, provStart, provEnd, l.session.expectedText)) return false;
         // Segment to paste over the provisional region: the dictated
         // text normally; on an empty final it is the originally
         // selected text / replaced tail, so paste restores it instead
@@ -525,10 +508,10 @@ public class InsertAccessibilityService extends AccessibilityService {
         String segment;
         if (emptyFinal) {
             int finalRangeEnd = InsertLogic.dictationRange(
-                    l.baseText, l.selStart, l.selEnd, l.mode, true)[1];
-            segment = l.baseText.substring(
-                    Math.min(provStart, l.baseText.length()),
-                    Math.min(finalRangeEnd, l.baseText.length()));
+                    l.session.baseText, l.session.selStart, l.session.selEnd, l.session.mode, true)[1];
+            segment = l.session.baseText.substring(
+                    Math.min(provStart, l.session.baseText.length()),
+                    Math.min(finalRangeEnd, l.session.baseText.length()));
         } else {
             int segEnd = Math.max(r.cursor, r.cursorEnd);
             segment = r.newText.substring(
@@ -562,22 +545,25 @@ public class InsertAccessibilityService extends AccessibilityService {
         try {
             Snapshot now = snapshotOf(target);
             // Only restore if the field still shows exactly what we
-            // last wrote (or the untouched original).
-            if (!l.field.sameField(now)
-                    || !InsertLogic.liveGuardOk(now.text, l.expectedText)) {
+            // last wrote (or the untouched original). After a manual
+            // edit the session rebased and cancelResult() is null:
+            // the field is the user's, leave it exactly as they left it.
+            InsertLogic.Result restore = l.session.cancelResult();
+            if (restore == null || !l.field.sameField(now)
+                    || !InsertLogic.liveGuardOk(now.text, l.session.expectedText)) {
                 return;
             }
-            if (l.wrote) {
+            if (l.session.wrote) {
                 Bundle args = new Bundle();
                 args.putCharSequence(
                         AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                        l.baseText);
+                        restore.newText);
                 if (!target.performAction(
                         AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
                     return;
                 }
             }
-            setSelection(target, l.selStart, l.selEnd);
+            setSelection(target, restore.cursor, restore.cursorEnd);
         } finally {
             if (acquired != null) acquired.recycleAll();
         }
@@ -615,7 +601,7 @@ public class InsertAccessibilityService extends AccessibilityService {
             if (!OverlayService.isRunning() || event.isPassword()) { tracked = null; return; }
             if (live != null) {
                 Live l = live;
-                if (l.nextMessage != null && l.wrote && !l.broken && l.node != null
+                if (l.nextMessage != null && l.session.wrote && !l.broken && l.node != null
                         && event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
                         && event.getWindowId() == l.node.getWindowId()) {
                     AccessibilityNodeInfo source = event.getSource();
@@ -820,7 +806,28 @@ public class InsertAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (focused == null) return null;
         if (isDictationField(focused)) return focused;
+        // Some editors (Compose/custom) report input focus on a
+        // container while the editable child carries the text and
+        // selection. Giving up here lost the snapshot entirely and
+        // dictation fell back to appending at the end, so search the
+        // focused subtree (bounded) for the focused editable node.
+        AccessibilityNodeInfo found = findFocusedEditable(focused, 0);
         focused.recycle();
+        return found;
+    }
+
+    private AccessibilityNodeInfo findFocusedEditable(
+            AccessibilityNodeInfo node, int depth) {
+        if (depth > 6) return null;
+        int count = Math.min(node.getChildCount(), 32);
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            if (isDictationField(child)) return child;
+            AccessibilityNodeInfo found = findFocusedEditable(child, depth + 1);
+            child.recycle();
+            if (found != null) return found;
+        }
         return null;
     }
 
@@ -828,7 +835,10 @@ public class InsertAccessibilityService extends AccessibilityService {
                                Snapshot atStart, Snapshot atFinish, int mode) {
         Snapshot live = snapshotOf(node);
         String current = live.text;
-        if (atStart != null && (!atStart.sameField(live) || !atStart.text.equals(current))) return false;
+        // No early refusal on a snapshot mismatch: the snapshot only
+        // supplies the intended selection when it is the same field
+        // (chooseDictationSelection handles changed text); refusing
+        // here turned the insert into a clipboard-only append.
 
         // The touch-down snapshot is the user's intent (cursor parked
         // back / text selected); the finish snapshot only substitutes

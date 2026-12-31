@@ -14,7 +14,8 @@ import java.util.Locale;
 /**
  * The floating control, drawn in code. Two themes:
  *   THEME_EDGE   (4): black/white tab hugging the screen edge; recording
- *                     expands it to a pill with a pulsing red dot + timer.
+ *                     expands it to a recorder pill: stop + timer + live
+ *                     waveform bars moving with the voice + pulsing dot.
  *   THEME_ISLAND (2): idle is the same thin edge tab; recording expands to
  *                     a dynamic-island capsule at the top with a live
  *                     waveform + timer + stop.
@@ -147,10 +148,15 @@ public class FloatingMicView extends View {
         this.seconds = seconds;
         pulsePhase += 0.05f;
         System.arraycopy(history, 1, history, 0, BAR_COUNT - 1);
-        history[BAR_COUNT - 1] = Math.max(0.08f, Math.min(1f, level));
-        // Exponential smoothing: bars glide instead of jumping per tick.
+        // Level is real mic RMS (OverlayService); a soft curve keeps
+        // quiet speech visible without pinning loud speech at max.
+        float target = (float) Math.pow(Math.max(0f, Math.min(1f, level)), 0.75);
+        history[BAR_COUNT - 1] = Math.max(0.08f, target);
+        // Recorder feel: fast attack, slower decay — bars jump with
+        // the voice and settle instead of flickering per tick.
         for (int i = 0; i < BAR_COUNT; i++) {
-            shown[i] += (history[i] - shown[i]) * 0.45f;
+            float k = history[i] > shown[i] ? 0.65f : 0.28f;
+            shown[i] += (history[i] - shown[i]) * k;
         }
         invalidate();
     }
@@ -199,7 +205,7 @@ public class FloatingMicView extends View {
         boolean transformed = scale != 1f || alpha != 1f;
         if (preview) {
             // Scale the entire control, including the fixed-dp timer and stop button.
-            float width = dp(theme == ThemePrefs.THEME_ISLAND ? 224 : 160);
+            float width = dp(theme == ThemePrefs.THEME_ISLAND ? 224 : 196);
             float height = dp(60);
             float fit = Math.min(w / width, h / height);
             int savePreview = canvas.saveLayerAlpha(0, 0, w, h, (int) (255 * alpha));
@@ -292,10 +298,16 @@ public class FloatingMicView extends View {
             drawLogoMark(canvas, micX, cy, dp(10.5f), BLACK);
             return;
         }
+        // Recorder pill, mirrored by edge: stop on the outer end,
+        // then timer, live waveform bars, pulsing dot inside.
         float stopX = edgeRight ? w - dp(30) : dp(30);
-        float dotX = edgeRight ? dp(26) : w - dp(26);
+        float timerX = edgeRight ? w - dp(72) : dp(72);
+        float dotX = edgeRight ? dp(22) : w - dp(22);
+        float waveLeft = edgeRight ? dp(36) : dp(96);
+        float waveRight = edgeRight ? w - dp(96) : w - dp(36);
         drawPulsingDot(canvas, dotX, cy);
-        drawTimer(canvas, w / 2f, cy, WHITE);
+        drawWaveform(canvas, waveLeft, waveRight, cy, 12);
+        drawTimer(canvas, timerX, cy, WHITE);
         drawCircleButton(canvas, stopX, cy, dp(19), WHITE);
         drawStop(canvas, stopX, cy, BLACK);
     }
@@ -326,7 +338,7 @@ public class FloatingMicView extends View {
         drawCapsule(canvas, rect);
         float cy = h / 2f;
         drawPulsingDot(canvas, dp(26), cy);
-        drawWaveform(canvas, dp(44), w - dp(104), cy);
+        drawWaveform(canvas, dp(44), w - dp(104), cy, BAR_COUNT);
         drawTimer(canvas, w - dp(72), cy, WHITE);
         drawCircleButton(canvas, w - dp(30), cy, dp(19), WHITE);
         drawStop(canvas, w - dp(30), cy, BLACK);
@@ -453,16 +465,18 @@ public class FloatingMicView extends View {
         symbol.draw(canvas);
     }
 
-    private void drawWaveform(Canvas canvas, float left, float right, float cy) {
-        float slot = (right - left) / BAR_COUNT;
+    private void drawWaveform(Canvas canvas, float left, float right,
+                              float cy, int count) {
+        float slot = (right - left) / count;
         float barW = Math.max(dp(2.4f), slot * 0.52f);
         float maxH = dp(26);
         paint.setStyle(Paint.Style.FILL);
-        for (int i = 0; i < BAR_COUNT; i++) {
+        for (int i = 0; i < count; i++) {
+            // Latest `count` history bars, oldest -> newest.
             // Bars grow in with a per-bar stagger during the spring morph.
             float grow = preview ? 1f
                     : Math.max(0f, Math.min(1f, morph * 1.5f - i * 0.03f));
-            float v = shown[i] * grow;
+            float v = shown[BAR_COUNT - count + i] * grow;
             float bh = Math.max(barW, maxH * v);
             float x = left + slot * i + slot / 2f;
             paint.setColor(WHITE);
