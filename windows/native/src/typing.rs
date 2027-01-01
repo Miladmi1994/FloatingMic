@@ -282,22 +282,35 @@ fn character_counts(s: &str) -> Vec<i32> {
     counts
 }
 
-fn send(target: isize, n: usize, text: &str) -> bool {
+fn build_events(n: usize, text: &str) -> Vec<INPUT> {
     let mut events = Vec::new();
     for _ in 0..n {
         events.push(key(VK_BACK, 0, KEYBD_EVENT_FLAGS(0)));
         events.push(key(VK_BACK, 0, KEYEVENTF_KEYUP));
     }
     // Unicode input avoids replacing the user's clipboard on every partial.
+    // Send Shift+Enter for '\n' so modern editors and chat apps insert a
+    // line break without submitting the message or dropping the newline.
     for c in text
         .replace("\r\n", "\n")
         .replace('\r', "\n")
         .encode_utf16()
     {
-        events.push(key(VIRTUAL_KEY(0), c, KEYEVENTF_UNICODE));
-        events.push(key(VIRTUAL_KEY(0), c, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+        if c == b'\n' as u16 {
+            events.push(key(VK_SHIFT, 0, KEYBD_EVENT_FLAGS(0)));
+            events.push(key(VK_RETURN, 0, KEYBD_EVENT_FLAGS(0)));
+            events.push(key(VK_RETURN, 0, KEYEVENTF_KEYUP));
+            events.push(key(VK_SHIFT, 0, KEYEVENTF_KEYUP));
+        } else {
+            events.push(key(VIRTUAL_KEY(0), c, KEYEVENTF_UNICODE));
+            events.push(key(VIRTUAL_KEY(0), c, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+        }
     }
-    inject(target, &events)
+    events
+}
+
+fn send(target: isize, n: usize, text: &str) -> bool {
+    inject(target, &build_events(n, text))
 }
 
 #[derive(Default)]
@@ -313,6 +326,7 @@ struct Session {
     displayed: String,
     mirror: String,
     started: bool,
+    prev_expected: Option<FieldText>,
 }
 
 fn edit(mirror: &str, n: usize, text: &str) -> (usize, String) {
@@ -353,6 +367,7 @@ impl Session {
         self.displayed.clear();
         self.started = false;
         self.saw_text = false;
+        self.prev_expected = None;
         true
     }
     fn same_field(&self, ui: &IUIAutomation) -> bool {
@@ -446,12 +461,34 @@ impl Session {
             if !self.matches(ui, &written) {
                 return false;
             }
-        } else if !send(
-            self.target,
-            usize::from(back != 0 && suffix.is_empty()),
-            suffix,
-        ) {
-            return false;
+            self.prev_expected = None;
+        } else {
+            let pre_send_expected = expected.clone();
+            if !send(
+                self.target,
+                usize::from(back != 0 && suffix.is_empty()),
+                suffix,
+            ) {
+                return false;
+            }
+            let written = FieldText {
+                before: region.before.clone() + &display,
+                selected: String::new(),
+                after: region.after.clone(),
+            };
+            let mut matched = false;
+            for _ in 0..6 {
+                thread::sleep(Duration::from_millis(10));
+                if self.matches(ui, &written) {
+                    matched = true;
+                    break;
+                }
+            }
+            self.prev_expected = if matched {
+                None
+            } else {
+                Some(pre_send_expected)
+            };
         }
         self.started = !next.is_empty();
         self.saw_text = self.started;
@@ -599,10 +636,16 @@ pub fn spawn(proxy: Proxy, overlay: isize, prefs: isize) -> mpsc::Sender<Job> {
                             proxy.send_event(Event::Reply(false, json!({"event":"NextMessage"})));
                     }
                     let text = data.as_str().unwrap_or_default();
+                    let send_pending = cmd == "liveType"
+                        && !session.cleared
+                        && session
+                            .prev_expected
+                            .as_ref()
+                            .is_some_and(|prev| session.matches(&ui, prev));
                     let retry = cmd == "liveType"
                         && !session.cleared
                         && session.base.is_some()
-                        && !session.same_field(&ui);
+                        && (!session.same_field(&ui) || send_pending);
                     let ok = match cmd {
                         "liveType" if retry => false,
                         "liveType" => session.apply(
@@ -635,6 +678,18 @@ pub fn spawn(proxy: Proxy, overlay: isize, prefs: isize) -> mpsc::Sender<Job> {
         }
     });
     tx
+}
+
+#[test]
+fn newline_uses_shift_enter_instead_of_unicode() {
+    let events = build_events(0, "a\nb");
+    assert_eq!(events.len(), 8);
+    unsafe {
+        assert_eq!(events[2].Anonymous.ki.wVk, VK_SHIFT);
+        assert_eq!(events[3].Anonymous.ki.wVk, VK_RETURN);
+        assert_eq!(events[4].Anonymous.ki.wVk, VK_RETURN);
+        assert_eq!(events[5].Anonymous.ki.wVk, VK_SHIFT);
+    }
 }
 
 #[test]

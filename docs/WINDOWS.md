@@ -1,6 +1,6 @@
 # میکروفون شناور برای ویندوز ۱۰ و ۱۱، x64
 
-[English and build instructions](../windows/native/README.md) · [دانلود ۳٫۸٫۱](https://github.com/Miladmi1994/FloatingMic/releases/tag/v3.8.1) · [امنیت](../SECURITY.md)
+[English and build instructions](../windows/native/README.md) · [دانلود ۳٫۸٫۳](https://github.com/Miladmi1994/FloatingMic/releases/tag/v3.8.3) · [امنیت](../SECURITY.md)
 
 ## راه‌اندازی و ارتقا
 

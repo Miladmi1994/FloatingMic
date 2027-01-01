@@ -1,5 +1,5 @@
-"""Run after editing terms.txt. Both builds commit the generated tables."""
-import json, re, unicodedata
+"""Run after editing terms.txt. Commit the generated table."""
+import json, unicodedata
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -23,7 +23,4 @@ def write(path, begin, end, body):
 quote = lambda s: json.dumps(s, ensure_ascii=False)
 write('windows/english-terms.js','  var RAW_BUILTIN = [','  ];',
       '\n'.join(f'    [{quote(k)}, {quote(v)}],' for k,v in terms.items()))
-write('android/src/ir/milad/floatingmic/EnglishTerms.java',
-      '        Map<String, String> m = new LinkedHashMap<>();','        return Collections.unmodifiableMap(m);',
-      '\n'.join(f'        put(m, {quote(k)}, {quote(v)});' for k,v in terms.items()))
 print(len(terms),'aliases,',len(set(terms.values())),'outputs')

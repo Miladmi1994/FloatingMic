@@ -1,3 +1,38 @@
+## میکروفون شناور ۳٫۸٫۳ برای اندروید و ویندوز
+
+**نسخهٔ اصلاحی ۳٫۸٫۳:** رفع کامل مشکلات اعداد، شماره تلفن و شماره کارت، حذف نقطهٔ خودکار آخر جمله‌ها، رفع کلمهٔ اضافهٔ `Message` در تایپ پیوستهٔ اندروید و مجموعهٔ اصلاحات پایداری و کارایی در هر دو پلتفرم.
+
+### اصلاحات ۳٫۸٫۳
+
+- **اعداد، شماره تلفن و شماره کارت:** پشتیبانی از ترکیبات نیم‌فاصله‌دار و «و» چسبیده (مثل «بیست‌وپنج هزار تومان» ← «۲۵٬۰۰۰ تومان»، «هزاروچهارصدوچهار» ← «۱۴۰۴»)، تلفظ‌های محاوره‌ای (`پونصد`، `چارصد`، `هفصد`، `شیشصد`، `سی صد`، `و ربع`)، دقیقه با صفر پیشرو («ساعت هشت و صفر پنج» ← «۸:۰۵»)، شماره موبایل و تلفن ثابت ایران با مکث و ویرگول (`۰۹۱۲ ۳۴۵ ۶۷۸۹`، `۰۲۱ ۸۸۷۷ ۶۶۵۵`)، و شماره کارت ۱۶رقمی در الگوهای ۴×۴، ۸×۲، ۱۶×۱، ترکیبی و ۴رقمی گفتاری.
+- **حذف نقطهٔ خودکار آخر جمله‌ها:** نقطه‌های خودکار اضافه شده توسط TinyASR حذف می‌شوند، اما فرمان‌های صوتی صریح («نقطه»، `period`، `full stop`)، اعداد اعشاری (`۳.۵`)، سه‌نقطه (`...`) و شناسه‌های فنی (`v3.7`، `example.com`) حفظ می‌شوند. تشخیص لحن سوالی/تعجبی در انتهای جمله همچنان فعال است.
+- **رفع کلمهٔ اضافهٔ `Message` در تایپ پیوسته (اندروید):** پس از ارسال پیام در تلگرام (مخصوصاً روی Samsung/One UI)، وقتی کادر متن `Message` را با کرسر در انتها برمی‌گرداند، دیگر به ابتدای پیام‌های بعدی و ایموجی‌ها چسبانده نمی‌شود.
+- **پایداری اندروید:** پیشگیری از کرش `ForegroundService` روی اندروید ۱۴+ (`START_NOT_STICKY` و بررسی مجوز قبل از `startForeground`)، اصلاح ترتیب توقف `AudioRecord`، ریست `origBase` هنگام لغو پیام دوم در تایپ پیوسته، بازیابی نود در `cancelLiveInternal()`، بهبود آپدیتر (مقابله با تداخل دانلود/لغو، استفاده از `GET_SIGNING_CERTIFICATES` و پشتیبانی از ریلیزهای چندپلتفرمی)، کش کردن ماژول WASM، و حذف ~۲٬۰۶۰ خط کد مرده و واگرای جاوا.
+- **پایداری و کارایی ویندوز:** افزودن `SetCapture`/`ReleaseCapture` برای جلوگیری از گیرکردن درگ دکمهٔ شناور، ارسال `Shift+Enter` برای خط جدید در اپ‌های غیر-Win32، رفع race ناهمگام `SendInput` با poll کوتاه و `retry`، نوشتن atomic فایل تنظیمات، پاکسازی پوشه‌های موقت `.update-*` پس از لغو آپدیت، اصلاح `hwndOwner`/COM در دیالوگ انتخاب فایل، حذف `<script>` بلاک‌شده توسط CSP، متوقف کردن حلقهٔ `requestAnimationFrame` در WebView مخفی و بهبود دسترسی‌پذیری تنظیمات.
+
+### ارتقا از ۳٫۸٫۲ یا ۳٫۸٫۱
+
+- **اندروید ۸+:** در «تنظیمات» به‌روزرسانی را بررسی و نصب کن، یا `FloatingMic-3.8.3.apk` را روی نسخهٔ رسمی قبلی نصب کن. حذف نسخهٔ قبلی لازم نیست؛ امضای رسمی از ۳٫۲ ثابت مانده و تنظیمات و بسته‌های زبان حفظ می‌شوند.
+- **ویندوز ۱۰ و ۱۱، x64:** از برنامهٔ قبلی کنار ساعت خارج شو و `FloatingMic-Windows.zip` را در پوشه‌ای تازه باز کن (یا از به‌روزرسانی داخلی تنظیمات استفاده کن). WebView2 لازم است و فایل اجرایی امضای Authenticode ندارد.
+
+هش فایل‌ها را با `SHA256SUMS` مقایسه کن. اگر ابزار امنیتی هشدار بدافزار داد نصب را متوقف کن. [امنیت و مجوزها](https://github.com/Miladmi1994/FloatingMic/blob/v3.8.3/SECURITY.md)
+
+### FloatingMic 3.8.3
+
+**3.8.3 release (Android & Windows):** overhauls spoken numbers, phone numbers, and bank cards; removes automatic trailing periods while preserving explicit commands; fixes the Android continuous-typing `"Message"` prefix bug; and applies full audit fixes across both platforms.
+
+- **Numbers, phones & bank cards:** supports ZWNJ and glued-`و` compounds (`بیست‌وپنج هزار تومان` → `۲۵٬۰۰۰ تومان`, `هزاروچهارصدوچهار` → `۱۴۰۴`), colloquial Persian forms (`پونصد`, `چارصد`, `هفصد`, `شیشصد`, `سی صد`, `و ربع`), leading-zero minutes (`ساعت هشت و صفر پنج` → `ساعت ۸:۰۵`), Iranian mobile/landline numbers across commas/pauses (`۰۹۱۲ ۳۴۵ ۶۷۸۹`, `۰۲۱ ۸۸۷۷ ۶۶۵۵`), and 16-digit bank cards in 4×4, 8×2, 16×1, mixed, and spoken 4-digit patterns.
+- **No automatic trailing periods:** strips TinyASR-added sentence-ending periods while preserving explicit `نقطه`/`period`/`full stop` commands, decimals (`3.14`, `۳.۵`), ellipses (`...`), and technical tokens (`v3.7`, `example.com`). Final question/exclamation tone detection still runs.
+- **Android continuous-typing `"Message"` fix:** placeholder text exposed with the caret at the end after Send on Telegram/One UI is treated as empty while expecting a blank field, preventing `"Message "` from leaking onto subsequent messages or emoji.
+- **Android stability:** prevents Android 14+ foreground-service crashes (`START_NOT_STICKY` + permission guard + `stopSelf()`), fixes `AudioRecord` stop order, resets `origBase` on next message so cancelling message 2 keeps the field empty, restores node re-acquisition in `cancelLiveInternal()`, hardens the updater (sequence-isolated downloads, `GET_SIGNING_CERTIFICATES` on API 28+, multi-platform release lookup, safe `moveReplace`), caches compiled WASM in `engine.html`/`lid.js`, and removes ~2,060 lines of dead/diverged Java text classes.
+- **Windows stability & performance:** adds `SetCapture`/`ReleaseCapture` to prevent stuck drags on the 34×34 floating button, sends `Shift+Enter` for `\n` in non-Win32 editors, fixes async `SendInput` vs snapshot race with bounded polling and retry, writes `settings.json` atomically, cleans up `.update-*` staging directories on cancel, fixes file-dialog `hwndOwner`/COM initialization, removes CSP-blocked inline script, stops idle `requestAnimationFrame` in the hidden engine WebView, and improves settings accessibility.
+
+**Upgrade:** install `FloatingMic-3.8.3.apk` over the signed release on Android (certificate unchanged since 3.2; settings and language packs preserved) or extract `FloatingMic-Windows.zip` on Windows 10/11 x64 (or update from Settings). Verify `SHA256SUMS`. Windows binary is unsigned. Stop if security software reports malware.
+
+**Testing note:** Node suite 376/376, Android JVM suites (`LogicTest` 328/328, `PlatformTest` 17/17), and Rust unit suite 12/12 passed; Android APK signature verified against the v3.2 release certificate.
+
+---
+
 ## میکروفون شناور ۳٫۸٫۲ برای اندروید
 
 **نسخهٔ اصلاحی ۳٫۸٫۲:** قرص ضبط حالا موج ریکوردری دارد، دیکته دقیقاً سر جای کرسر می‌نشیند و ویرایش دستی یا اینتر وسط دیکته دیگر تایپ را متوقف نمی‌کند.

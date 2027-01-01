@@ -1,6 +1,6 @@
 package ir.milad.floatingmic;
 
-/** JVM unit tests for EmojiCommands + InsertLogic. Run: android/run-tests.sh */
+/** JVM unit tests for InsertLogic + SpeechText + LiveTyping. Run: android/run-tests.sh */
 public class LogicTest {
 
     private static int passed = 0, failed = 0;
@@ -15,106 +15,9 @@ public class LogicTest {
         }
     }
 
-    private static void emoji(String in, String expected) {
-        eq("emoji «" + in + "»", expected, EmojiCommands.apply(in));
-    }
-
-    private static void punct(String in, String expected) {
-        eq("punct «" + in + "»", expected, PunctuationCommands.process(in, false));
-    }
-
-    private static void tone(String in, String expected) {
-        eq("tone «" + in + "»", expected, PunctuationCommands.process(in, true));
-    }
-
     public static void main(String[] args) {
-        for(String phrase:new String[]{"یک ماه گذشت","دو چشم دارد","سه. قلب من","سه\nقلب من"}) emoji(phrase,phrase);
-        emoji("دو تا چشم", "👀👀");
-        punct("colon cancer", "colon cancer");
-        tone("چه میشه", "چه میشه");
-        tone("وای فای قطعه", "وای فای قطعه");
-        eq("whole terms", "با گ شروع میشه", EnglishTerms.apply("با گ شروع میشه", ""));
         eq("stop and heart", "سلام", SpeechText.checkAutoStop("سلام تمام ❤️", "تمام").text);
         eq("custom stop", "سلام", SpeechText.checkAutoStop("سلام بس کن! 👩‍💻", "بس کن").text);
-        eq("long acronyms", "ChatGPT و CI/CD روی GitHub", EnglishTerms.apply("چت جی پی تی و سی آی سی دی روی گیتهاب", ""));
-        eq("suffixes", "API‌ها و pull request‌های من", EnglishTerms.apply("ایپی‌آی‌ها و پول ریکوست‌های من", ""));
-        eq("exclude entire phrase", "گیت هاب و گیت‌هاب", EnglishTerms.apply("گیت هاب و گیت‌هاب", "-گیتهاب"));
-        eq("ordinary words", "این کار را پیش ببر، راست میگی؟", EnglishTerms.apply("این کار را پیش ببر، راست میگی؟", ""));
-        eq("domains", "Google Play و GitHub Actions، MRI", EnglishTerms.apply("گوگل پلی و گیت هاب اکشنز، ام آر آی", ""));
-        eq("boundaries", "Git\nهاب، GH", EnglishTerms.apply("گیت\nهاب، گیت‌هاب", "گیتهاب=GH"));
-        // --- emoji commands: counts, with/without ایموجی and تا ---
-        emoji("سه تا ایموجی خنده", "😂😂😂");
-        emoji("دو تا قلب", "❤️❤️");
-        emoji("ایموجی آتیش", "🔥");
-        emoji("چهار تا ایموجی گریه", "😭😭😭😭");
-        emoji("یه لایک", "👍");
-        emoji("یک شست بالا", "👍");
-        emoji("دو چشمک", "😉😉");
-        emoji("ایموجی تعجب سه تا", "😲😲😲");
-        emoji("گل پنج تا", "🌹🌹🌹🌹🌹");
-        emoji("ستاره", "⭐");                       // bare name = whole transcript
-        emoji("دو تا بوس", "😘😘");
-        emoji("سه عصبانی", "😡😡😡");
-        emoji("ایموجی خواب", "😴");
-        emoji("دو تا فکر", "🤔🤔");
-        emoji("پنج تا تشویق", "👏👏👏👏👏");
-        emoji("دو تا دست زدن", "👏👏");
-        emoji("سه تا دست", "👏👏👏");
-        emoji("ایموجی قلب قرمز", "❤️");
-        emoji("دو تا قلب شکسته", "💔💔");
-        emoji("ده تا ستاره", "⭐⭐⭐⭐⭐⭐⭐⭐⭐⭐");
-        emoji("بیست تا قلب", "❤️".repeat(20));
-        emoji("صد تا قلب", "صد تا قلب");           // صد is not a count word: untouched
-
-        // digits: Latin, Persian, Arabic-Indic; glued counter
-        emoji("3 تا خنده", "😂😂😂");
-        emoji("۳ تا قلب", "❤️❤️❤️");
-        emoji("٢ تا آتیش", "🔥🔥");
-        emoji("سهتا خنده", "😂😂😂");
-        emoji("3تا قلب", "❤️❤️❤️");
-        emoji("25 تا قلب", "❤️".repeat(20));        // capped at MAX_COUNT
-        emoji("دو دونه گل", "🌹🌹");
-
-        // inside a sentence; multiple commands; «و» between groups dropped
-        emoji("سلام سه تا ایموجی خنده خداحافظ", "سلام 😂😂😂 خداحافظ");
-        emoji("سه تا قلب و دو تا خنده", "❤️❤️❤️😂😂");
-        emoji("دمت گرم دو تا آتیش", "دمت گرم 🔥🔥");
-        emoji("ایموجی های قلب", "❤️");
-
-        // ordinary sentences must NOT be rewritten
-        emoji("از ته قلب دوستت دارم", "از ته قلب دوستت دارم");
-        emoji("قلبم درد می کند", "قلبم درد می کند");
-        emoji("سه تا کتاب خریدم", "سه تا کتاب خریدم");
-        emoji("امروز هوا خوب است", "امروز هوا خوب است");
-        emoji("", "");
-        emoji("سه تا ایموجی", "سه تا ایموجی");     // no emoji name: untouched
-
-        // --- emoji commands: English ---
-        emoji("three laughing emojis", "😂😂😂");
-        emoji("two hearts", "❤️❤️");
-        emoji("emoji fire", "🔥");
-        emoji("fire emoji", "🔥");
-        emoji("three hearts and two stars", "❤️❤️❤️⭐⭐");
-        emoji("heart three times", "❤️❤️❤️");
-        emoji("5 stars", "⭐⭐⭐⭐⭐");
-        emoji("ten thumbs up", "👍".repeat(10));
-        emoji("two broken hearts", "💔💔");
-        emoji("an emoji heart", "❤️");
-        emoji("emoji kiss three", "😘😘😘");
-        emoji("thanks two claps", "thanks 👏👏");
-        emoji("twenty rockets", "🚀".repeat(20));
-        emoji("25 hearts", "❤️".repeat(20));       // capped
-        emoji("heart", "❤️");                      // bare name = whole transcript
-        emoji("Three Hearts", "❤️❤️❤️");          // case-insensitive
-        // mixed fa/en in one sentence
-        emoji("دمت گرم two hearts", "دمت گرم ❤️❤️");
-        emoji("thanks سه تا قلب", "thanks ❤️❤️❤️");
-        // ordinary English must NOT be rewritten
-        emoji("I love you from my heart", "I love you from my heart");
-        emoji("three books on the table", "three books on the table");
-        emoji("a heart of gold", "a heart of gold");
-        emoji("the sun is shining today", "the sun is shining today");
-
         // --- bilingual strings: both tables complete and distinct ---
         Strings fa = Strings.of("fa"), en = Strings.of("en");
         eq("fa is rtl table", true, fa.fa);
@@ -251,7 +154,7 @@ public class LogicTest {
         eq("live empty base", "سلام حاجی", live.newText);
 
         // Emoji command finalized over provisional words.
-        String fin = EmojiCommands.apply("سه تا قلب");
+        String fin = "❤️❤️❤️";
         live = InsertLogic.liveUpdate(base, 9, 9, fin);
         eq("live emoji final", "سلام دنیا❤️❤️❤️", live.newText);
 
@@ -532,113 +435,6 @@ public class LogicTest {
         sel = InsertLogic.normalizeSelection("", 0, 7);
         eq("hint selection indices clamp to empty", "0,0",
                 sel[0] + "," + sel[1]);
-
-        // --- punctuation voice commands: Persian ---
-        punct("میای علامت سوال", "میای؟");
-        punct("میای علامت سؤال", "میای؟");
-        punct("سلام علامت تعجب", "سلام!");
-        punct("تمام شد نقطه", "تمام شد.");
-        punct("نقطه", ".");
-        punct("سلام ویرگول خوبی ویرگول رفیق", "سلام، خوبی، رفیق");
-        punct("اومد نقطه ویرگول ولی دیر شد", "اومد؛ ولی دیر شد");
-        punct("اینطوری دو نقطه سلام", "اینطوری: سلام");
-        punct("صبر کن سه نقطه", "صبر کن…");
-        punct("گفت پرانتز باز سلام پرانتز بسته", "گفت (سلام)");
-        punct("گفت گیومه باز سلام گیومه بسته", "گفت «سلام»");
-        punct("گفت گیومه سلام گیومه", "گفت «سلام»");       // toggle pair
-        punct("سلام خط تیره خوبی", "سلام — خوبی");
-        punct("سلام خط جدید خوبی", "سلام\nخوبی");
-        punct("سلام پاراگراف جدید خوبی", "سلام\n\nخوبی");
-        punct("سلام خط جدید", "سلام\n");                    // trailing newline kept
-        punct("میای علامت سوال خط جدید آره", "میای؟\nآره");
-        punct("تمام نقطه خط جدید شروع", "تمام.\nشروع");
-        punct("سلام علامت تعجب علامت تعجب", "سلام!!");      // repeated stacks
-        punct("سه تا قلب علامت تعجب", "❤️❤️❤️!");           // emoji + punct
-        punct("میای علامت سوال؟", "میای؟");                  // ASR mark not doubled
-        punct("میای. علامت سوال", "میای؟");                  // explicit replaces ASR .
-        // ordinary sentences with command words as nouns stay untouched
-        punct("از نقطه نظر من این خوبه", "از نقطه نظر من این خوبه");
-        punct("نقطه ضعفش همینه", "نقطه ضعفش همینه");
-        punct("علامت سوال را روی تخته کشید", "علامت سوال را روی تخته کشید");
-        punct("گیومه ها را بردار", "گیومه ها را بردار");
-        punct("دو نقطه روی صفحه بود", "دو نقطه روی صفحه بود");
-
-        // --- punctuation voice commands: English ---
-        punct("are you coming question mark", "are you coming?");
-        punct("wow exclamation point", "wow!");
-        punct("hello comma how are you", "hello, how are you");
-        punct("that is it period", "that is it.");
-        punct("that is it full stop", "that is it.");
-        punct("wait semicolon listen colon now", "wait; listen: now");
-        punct("well ellipsis maybe", "well… maybe");
-        punct("say open parenthesis hi close parenthesis", "say (hi)");
-        punct("say open quote hi close quote", "say “hi”");
-        punct("say quote hi quote", "say “hi”");
-        punct("hello dash world", "hello — world");
-        punct("well hyphen known", "well-known");
-        punct("hello new line world", "hello\nworld");
-        punct("hello new paragraph world", "hello\n\nworld");
-        punct("period of time", "period of time");           // bare period mid-sentence
-        punct("dash to the store", "dash to the store");     // dash as verb
-        punct("a dash of salt", "a dash of salt");           // dash as noun
-        punct("the comma is missing", "the comma is missing");
-
-        // --- sentence tone: interrogative (final only) ---
-        tone("آیا میای", "آیا میای؟");
-        tone("چرا نیومدی", "چرا نیومدی؟");
-        tone("چطور شد", "چطور شد؟");
-        tone("سلام چطوری", "سلام چطوری؟");
-        tone("کجا رفتی", "کجا رفتی؟");
-        tone("چقدر شد", "چقدر شد؟");
-        tone("مگه نگفتم", "مگه نگفتم؟");
-        tone("مگر نمی دونی", "مگر نمی دونی؟");
-        tone("این چیه", "این چیه؟");
-        tone("اون کیه", "اون کیه؟");
-        tone("چی شد", "چی شد؟");
-        tone("کی میاد", "کی میاد؟");
-        tone("چه خبر", "چه خبر؟");
-        tone("where are you", "where are you?");
-        tone("why did you go", "why did you go?");
-        tone("how are you", "how are you?");
-        tone("are you coming", "are you coming?");
-        tone("can you help me", "can you help me?");
-        tone("do you know him", "do you know him?");
-        tone("is it ready", "is it ready?");
-        // conservative: statements with embedded/ordinary question words
-        tone("می دونم چرا نیومد", "می دونم چرا نیومد");
-        tone("نمی دونم کجا رفت", "نمی دونم کجا رفت");
-        tone("چرا که دیر بود برگشتم", "چرا که دیر بود برگشتم");
-        tone("هر کی اومد خبر بده", "هر کی اومد خبر بده");
-        tone("هر چقدر خواستی بردار", "هر چقدر خواستی بردار");
-        tone("چند تا کتاب خریدم", "چند تا کتاب خریدم");
-        tone("امروز هوا خوب است", "امروز هوا خوب است");
-        tone("do your homework", "do your homework");
-        tone("have a seat", "have a seat");
-        tone("the meeting is tomorrow", "the meeting is tomorrow");
-        // explicit punctuation never doubled or overridden
-        tone("آیا میای علامت سوال", "آیا میای؟");
-        tone("آیا میای.", "آیا میای.");
-        tone("چرا رفتی!", "چرا رفتی!");
-        tone("سلام نقطه", "سلام.");
-        // partials get no tone (would land mid-sentence)
-        punct("آیا میای", "آیا میای");
-        punct("چرا", "چرا");
-
-        // --- sentence tone: exclamatory ---
-        tone("چه قشنگه", "چه قشنگه!");
-        tone("چه هواییه", "چه هواییه!");
-        tone("عجب آدمیه", "عجب آدمیه!");
-        tone("وای خدا", "وای خدا!");
-        tone("ای وای", "ای وای!");
-        tone("آفرین بهت", "آفرین بهت!");
-        tone("دمت گرم آفرین", "دمت گرم آفرین!");
-        tone("به به چه عالیه", "به به چه عالیه!");
-        tone("wow that is great", "wow that is great!");
-        tone("what a beautiful day", "what a beautiful day!");
-        tone("how beautiful", "how beautiful!");
-        tone("آفرین سه تا قلب", "آفرین! ❤️❤️❤️"); // mark before emoji suffix
-        tone("آفرین گفت و رفت", "آفرین گفت و رفت"); // reported, not exclaimed
-        tone("چه خبره", "چه خبره؟");               // asks, not exclaims
 
         // --- replace-from-cursor-to-end (default) vs insert mode ---
         String tail = "سلام دنیا خوبی";
@@ -980,6 +776,35 @@ public class LogicTest {
         cs.resetForNextMessage();
         cfield = applyPlan(cs, "پیام دوم", false, "", 0, 0);
         eq("continuous next message clean", "پیام دوم", cfield);
+        InsertLogic.LiveSession csCancel =
+                new InsertLogic.LiveSession("قدیمی", 5, 5, InsertLogic.MODE_REPLACE_TO_END);
+        applyPlan(csCancel, "پیام اول", false, "قدیمی", 5, 5);
+        csCancel.resetForNextMessage();
+        applyPlan(csCancel, "پیام دوم", false, "", 0, 0);
+        InsertLogic.Result cancelAfterReset = csCancel.cancelResult();
+        eq("continuous cancel keeps field empty", "", cancelAfterReset.newText);
+        eq("continuous cancel cursor at 0", 0, cancelAfterReset.cursor);
+        // Telegram/One UI exposes "Message" with caret at end (7,7) after Send.
+        // While expecting an empty field after resetForNextMessage(), it must
+        // stay empty so it never leaks as a "Message " prefix.
+        eq("live placeholder with caret at end and hint", "",
+                InsertLogic.liveFieldText("Message", "Message", false, 7, 7, true));
+        eq("live placeholder with caret at end and null hint", "",
+                InsertLogic.liveFieldText("Message", null, false, 7, 7, true));
+        eq("live manual text preserved when expecting empty", "سلام",
+                InsertLogic.liveFieldText("سلام", "Message", false, 4, 4, true));
+        eq("live typed Message preserved when not expecting empty", "Message",
+                InsertLogic.liveFieldText("Message", null, false, 7, 7, false));
+        InsertLogic.LiveSession csMsg =
+                new InsertLogic.LiveSession("سلام", 4, 4, InsertLogic.MODE_INSERT);
+        applyPlan(csMsg, "اول", false, "سلام", 4, 4);
+        csMsg.resetForNextMessage();
+        String nextFromPlaceholder = InsertLogic.liveFieldText("Message", "Message", false, 7, 7, true);
+        eq("continuous next message strips placeholder", "ببینم درست شده یا نه",
+                applyPlan(csMsg, "ببینم درست شده یا نه", false, nextFromPlaceholder, 0, 0));
+        csMsg.resetForNextMessage();
+        eq("continuous next emoji strips placeholder", "😂😂😂",
+                applyPlan(csMsg, "😂😂😂", false, nextFromPlaceholder, 0, 0));
         // Manual clear (select-all delete) is the same cleared shape.
         eq("manual clear cleared", true,
                 InsertLogic.messageCleared(true,true,"سلام خوبی","",null));
@@ -1031,17 +856,6 @@ public class LogicTest {
         eq("version same", false, UpdateLogic.isNewer("3.0", "3.0"));
         eq("version older", false, UpdateLogic.isNewer("2.5", "3.0"));
         eq("version patch", true, UpdateLogic.isNewer("3.0.1", "3.0"));
-        eq("asset fa-only", "FloatingMic-3.0-fa-only.apk",
-                UpdateLogic.pickAsset(new String[]{
-                        "FloatingMic-3.0-fa-en.apk",
-                        "FloatingMic-3.0-fa-only.apk", "notes.txt"}, true));
-        eq("asset fa-en", "FloatingMic-3.0-fa-en.apk",
-                UpdateLogic.pickAsset(new String[]{
-                        "FloatingMic-3.0-fa-only.apk",
-                        "FloatingMic-3.0-fa-en.apk"}, false));
-        eq("asset fallback", "FloatingMic.apk",
-                UpdateLogic.pickAsset(new String[]{"FloatingMic.apk"}, true));
-
         // v3.0 strings exist in both languages.
         eq("v3 strings fa/en", true,
                 !fa.notifHidden().equals(en.notifHidden())

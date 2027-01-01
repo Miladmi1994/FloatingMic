@@ -141,8 +141,18 @@ final class LanguagePacks {
     static boolean networkAllowed(Context c) {
         if (!ThemePrefs.wifiOnly(c)) return true;
         android.net.ConnectivityManager manager = c.getSystemService(android.net.ConnectivityManager.class);
+        if (manager == null) return false;
         android.net.NetworkCapabilities caps = manager.getNetworkCapabilities(manager.getActiveNetwork());
         return caps!=null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+    }
+
+    static void moveReplace(File src, File dst) throws IOException {
+        try {
+            Files.move(src.toPath(), dst.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     void install(Context c, android.net.Uri local, Progress progress) throws Exception {
@@ -163,7 +173,7 @@ final class LanguagePacks {
                     if (stop!=0) return;
                     if (temp.length()!=size || !hash.equals(digest(temp))) throw new IOException();
                     if (stop==0) {
-                        Files.move(temp.toPath(),file.toPath(),StandardCopyOption.ATOMIC_MOVE);
+                        moveReplace(temp, file);
                         valid=true;checked=stamp();
                         part.delete();
                     }
@@ -212,7 +222,7 @@ final class LanguagePacks {
                 if (part.length() != size) throw new IOException();
                 if (!hash.equals(digest(part))) { part.delete(); throw new IOException(); }
                 if (stop == 0) {
-                    Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                    moveReplace(part, file);
                     valid=true;checked=stamp();
                 }
                 return;

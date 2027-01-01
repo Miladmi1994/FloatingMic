@@ -1111,7 +1111,7 @@ public class MainActivity extends Activity {
         catch (PackageManager.NameNotFoundException e) { return "–"; }
     }
 
-    private volatile boolean updateCancelRequested = false;
+    private final java.util.concurrent.atomic.AtomicInteger downloadSeq = new java.util.concurrent.atomic.AtomicInteger();
 
     private View makeUpdates() {
         LinearLayout card = groupCard();
@@ -1158,7 +1158,7 @@ public class MainActivity extends Activity {
 
         check.setOnClickListener(v -> {
             int id = ++checkId;
-            updateCancelRequested = true;
+            downloadSeq.incrementAndGet();
             actionBtn.setVisibility(View.GONE);
             progress.setVisibility(View.GONE);
             check.setEnabled(false);
@@ -1194,10 +1194,26 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    private static android.content.pm.Signature[] apkSigners(PackageManager pm, String apkPath, String pkgName) throws Exception {
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.content.pm.PackageInfo info = apkPath != null
+                    ? pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNING_CERTIFICATES)
+                    : pm.getPackageInfo(pkgName, PackageManager.GET_SIGNING_CERTIFICATES);
+            if (info == null || info.signingInfo == null) return null;
+            return info.signingInfo.hasMultipleSigners()
+                    ? info.signingInfo.getApkContentsSigners()
+                    : info.signingInfo.getSigningCertificateHistory();
+        }
+        android.content.pm.PackageInfo info = apkPath != null
+                ? pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNATURES)
+                : pm.getPackageInfo(pkgName, PackageManager.GET_SIGNATURES);
+        return info == null ? null : info.signatures;
+    }
+
     private void startInAppDownload(ReleaseCheck result, Button check,
                                     android.widget.ProgressBar progress,
                                     Button actionBtn, TextView status, int id) {
-        updateCancelRequested = false;
+        final int seq = downloadSeq.incrementAndGet();
         check.setEnabled(false);
         check.setAlpha(.55f);
         progress.setIndeterminate(true);
@@ -1205,11 +1221,21 @@ public class MainActivity extends Activity {
         progress.setVisibility(View.VISIBLE);
         status.setText(s.updateDownloading());
         actionBtn.setText(s.updateCancel());
-        actionBtn.setOnClickListener(v -> updateCancelRequested = true);
+        final int[] cancelledAt = {-1};
+        actionBtn.setOnClickListener(v -> cancelledAt[0] = downloadSeq.incrementAndGet());
 
         new Thread(() -> {
             java.io.File outFile = ApkProvider.apkFile(this);
-            java.io.File tmpFile = new java.io.File(outFile.getParentFile(), "pending-update.apk");
+            java.io.File parentDir = outFile.getParentFile();
+            if (parentDir != null) {
+                java.io.File[] stale = parentDir.listFiles((d, name) -> name.startsWith("pending-update") && name.endsWith(".apk"));
+                if (stale != null) {
+                    for (java.io.File f : stale) {
+                        if (downloadSeq.get() == seq) f.delete();
+                    }
+                }
+            }
+            java.io.File tmpFile = new java.io.File(parentDir, "pending-update-" + seq + ".apk");
             boolean ok = false;
             try {
                 String currentUrl = result.download;
@@ -1244,7 +1270,7 @@ public class MainActivity extends Activity {
                     long lastUi = 0;
                     int n;
                     while ((n = in.read(buf)) != -1) {
-                        if (updateCancelRequested || checkId != id) {
+                        if (downloadSeq.get() != seq || checkId != id) {
                             throw new java.io.IOException("Cancelled");
                         }
                         if (readTotal + n > result.size) throw new java.io.IOException();
@@ -1256,7 +1282,7 @@ public class MainActivity extends Activity {
                             final long done = readTotal;
                             final long tot = total;
                             runOnUiThread(() -> {
-                                if (isFinishing() || isDestroyed() || checkId != id) return;
+                                if (isFinishing() || isDestroyed() || checkId != id || downloadSeq.get() != seq) return;
                                 if (tot > 0) {
                                     int pct = (int) Math.min(100, (done * 100L) / tot);
                                     progress.setIndeterminate(false);
@@ -1277,22 +1303,29 @@ public class MainActivity extends Activity {
                 if (tmpFile.length() != result.size || !result.hash.equals(LanguagePacks.digest(tmpFile)))
                     throw new java.io.IOException();
                 PackageManager pm = getPackageManager();
-                android.content.pm.PackageInfo newer = pm.getPackageArchiveInfo(tmpFile.getPath(), PackageManager.GET_SIGNATURES);
-                android.content.pm.PackageInfo local = pm.getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
-                if (newer == null || !getPackageName().equals(newer.packageName) || newer.versionCode <= local.versionCode
+                int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+                android.content.pm.PackageInfo newer = pm.getPackageArchiveInfo(tmpFile.getPath(), flags);
+                android.content.pm.PackageInfo local = pm.getPackageInfo(getPackageName(), flags);
+                long newerCode = newer == null ? -1 : (Build.VERSION.SDK_INT >= 28 ? newer.getLongVersionCode() : newer.versionCode);
+                long localCode = Build.VERSION.SDK_INT >= 28 ? local.getLongVersionCode() : local.versionCode;
+                android.content.pm.Signature[] newSig = apkSigners(pm, tmpFile.getPath(), getPackageName());
+                android.content.pm.Signature[] oldSig = apkSigners(pm, null, getPackageName());
+                if (newer == null || !getPackageName().equals(newer.packageName) || newerCode <= localCode
                         || !result.tag.replaceFirst("^[vV]", "").equals(newer.versionName)
-                        || newer.signatures == null || newer.signatures.length == 0
-                        || !java.util.Arrays.equals(local.signatures, newer.signatures)) throw new java.io.IOException();
-                java.nio.file.Files.move(tmpFile.toPath(), outFile.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                        || newSig == null || newSig.length == 0
+                        || !java.util.Arrays.equals(oldSig, newSig)) throw new java.io.IOException();
+                if (downloadSeq.get() != seq || checkId != id) throw new java.io.IOException("Cancelled");
+                LanguagePacks.moveReplace(tmpFile, outFile);
                 ok = true;
             } catch (Exception ignored) {
                 tmpFile.delete();
                 ok = false;
             }
             final boolean success = ok;
-            final boolean cancelled = updateCancelRequested;
+            final boolean cancelled = downloadSeq.get() != seq;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || checkId != id) return;
+                if (cancelled && downloadSeq.get() != cancelledAt[0]) return;
                 check.setEnabled(true);
                 check.setAlpha(1);
                 if (success) {
@@ -1608,7 +1641,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        updateCancelRequested = true;
+        downloadSeq.incrementAndGet();
         if (transfer != null && transfer.stop == 0) transfer.stop = 1;
         if (transferDialog != null) transferDialog.dismiss();
         if (menu!=null) menu.dismiss();

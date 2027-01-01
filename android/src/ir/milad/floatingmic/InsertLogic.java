@@ -81,6 +81,24 @@ final class InsertLogic {
         return text;
     }
 
+    /**
+     * Effective text during a live dictation update. When the session
+     * expects an empty field before writing (e.g. right after a
+     * send/clear rebase in continuous typing), a placeholder exposed
+     * through {@code getText()} with the caret at its end (Telegram on
+     * Samsung/One UI) must still be treated as empty so it never leaks
+     * as a {@code "Message "} prefix on the next message.
+     */
+    static String liveFieldText(String rawText, String hint, boolean showingHint,
+                                int selStart, int selEnd,
+                                boolean expectingEmptyBeforeWrite) {
+        if (expectingEmptyBeforeWrite
+                && (showingHint || isBlankFieldText(rawText, hint))) {
+            return "";
+        }
+        return effectiveText(rawText, hint, showingHint, selStart, selEnd);
+    }
+
     static int[] fieldSelection(String text, CharSequence hint, int start, int end) {
         return normalizeSelection(text, start, end);
     }
@@ -578,8 +596,9 @@ final class InsertLogic {
         int displaySelEnd;      // region end the field currently displays
         boolean rebased;        // user intervened: cancel must not restore
 
-        private final String origBase;
-        private final int origSelStart, origSelEnd;
+        private String origBase;
+        private int origSelStart, origSelEnd;
+        private final int origMode;
         private String committedTranscript = ""; // already in field (post-rebase)
         private String lastFullTranscript = "";  // last cumulative clean applied
         private int lastCursor, lastCursorEnd;   // cursor our last write set
@@ -598,6 +617,7 @@ final class InsertLogic {
             this.origBase = this.baseText;
             this.origSelStart = sel[0];
             this.origSelEnd = sel[1];
+            this.origMode = mode;
             this.lastCursor = sel[0];
             this.lastCursorEnd = sel[1];
         }
@@ -729,6 +749,10 @@ final class InsertLogic {
         void resetForNextMessage() {
             baseText = "";
             selStart = selEnd = displaySelEnd = 0;
+            origBase = "";
+            origSelStart = origSelEnd = 0;
+            mode = origMode;
+            selectionHonoured = false;
             expectedText = "";
             wrote = false;
             stableSeen = false;

@@ -1,12 +1,33 @@
 use crate::{Event, Proxy};
 use serde_json::{json, Value};
 use std::{
+    fs,
     io::{BufRead, BufReader, Read},
     os::windows::process::CommandExt,
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
     thread,
 };
+
+fn cleanup_staging() {
+    let Some(root) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+    else {
+        return;
+    };
+    if let Ok(entries) = fs::read_dir(root) {
+        for entry in entries.flatten() {
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|n| n.starts_with(".update-"))
+            {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+}
 
 fn version(tag: &str) -> Option<[u32; 3]> {
     let mut parts = [0; 3];
@@ -59,6 +80,9 @@ impl Updater {
         {
             reply(json!({"id":id,"error":"Update unavailable or busy"}));
             return;
+        }
+        if cmd == "checkUpdate" || cmd == "downloadUpdate" {
+            cleanup_staging();
         }
         let mut c = shell();
         c.env("FM_ACTION", cmd)
@@ -115,8 +139,12 @@ impl Updater {
                 .unwrap()
                 .wait()
                 .is_ok_and(|s| s.success());
-            if !success || state.canceled || (check && info.is_null()) {
-                let error = if state.canceled {
+            let canceled = state.canceled;
+            if canceled {
+                cleanup_staging();
+            }
+            if !success || canceled || (check && info.is_null()) {
+                let error = if canceled {
                     "Cancelled"
                 } else if err.is_empty() {
                     "Update failed"

@@ -1,6 +1,6 @@
 # امنیت و مجوزها | Security and permissions
 
-فایل‌ها را از [انتشار رسمی](https://github.com/Miladmi1994/FloatingMic/releases/tag/v3.8.2) بگیر و SHA-256 را با `SHA256SUMS` همان انتشار مقایسه کن. یکسان بودن هش فقط یکسان بودن فایل را نشان می‌دهد. اگر Play Protect یا Defender برنامه را آسیب‌زا تشخیص داد، نصب را متوقف کن. نام هشدار، نسخه و هش فایل را بدون اطلاعات خصوصی گزارش بده. گواهی انتشار اندروید از ۳٫۲ ثابت مانده است. فایل ویندوز ۳٫۸٫۱ امضای Authenticode ندارد و ممکن است SmartScreen هشدار بدهد.
+فایل‌ها را از [انتشار رسمی](https://github.com/Miladmi1994/FloatingMic/releases/tag/v3.8.3) بگیر و SHA-256 را با `SHA256SUMS` همان انتشار مقایسه کن. یکسان بودن هش فقط یکسان بودن فایل را نشان می‌دهد. اگر Play Protect یا Defender برنامه را آسیب‌زا تشخیص داد، نصب را متوقف کن. نام هشدار، نسخه و هش فایل را بدون اطلاعات خصوصی گزارش بده. گواهی انتشار اندروید از ۳٫۲ ثابت مانده است. فایل ویندوز ۳٫۸٫۳ امضای Authenticode ندارد و ممکن است SmartScreen هشدار بدهد.
 
 ## مجوزها
 
@@ -20,17 +20,17 @@ Compare the output with the matching entry in the release's `SHA256SUMS`. Stop o
 
 ```powershell
 Get-FileHash .\FloatingMic-Windows.zip -Algorithm SHA256
-Get-FileHash .\FloatingMic-3.8.2.apk -Algorithm SHA256
+Get-FileHash .\FloatingMic-3.8.3.apk -Algorithm SHA256
 ```
 
-With Android SDK build tools, use `apksigner verify --print-certs FloatingMic-3.8.2.apk` to check the signer separately. Release certificate SHA-256 fingerprints:
+With Android SDK build tools, use `apksigner verify --print-certs FloatingMic-3.8.3.apk` to check the signer separately. Release certificate SHA-256 fingerprints:
 
 ```
-v3.2 through v3.8.2: 807df3baf0df05b9135c3d1215a447f0d7d1adeea9e30a62cd019e0cb2a27482
+v3.2 through v3.8.3: 807df3baf0df05b9135c3d1215a447f0d7d1adeea9e30a62cd019e0cb2a27482
 v3.1: 0d3080029b1c77ada6051606f20383c51b3a7c3c8958e4bffced2113db6179a2
 ```
 
-The signing key changed in 3.2. Before removing a pre-3.2 installation, record your settings. Local builds are debug-signed by default. The 3.8.2 Android updater checks the release digest, size, package name, version and current signer before offering the APK to Android. Windows uses PowerShell for the requested update and verifies GitHub's SHA-256 before extracting the archive. The Windows executable is unsigned. UI Automation and Win32 input provide direct insertion on Windows.
+The signing key changed in 3.2. Before removing a pre-3.2 installation, record your settings. Local builds are debug-signed by default. The 3.8.3 Android updater checks the release digest, size, package name, version and current signer before offering the APK to Android. Windows uses PowerShell for the requested update and verifies GitHub's SHA-256 before extracting the archive. The Windows executable is unsigned. UI Automation and Win32 input provide direct insertion on Windows.
 
 Optional model downloads follow HTTPS redirects on allowed Hugging Face domains. Both apps check size and SHA-256 against the bundled [catalog](android/assets/packs.json) for downloads and imports. Keep the application directory writable only by trusted users.
 

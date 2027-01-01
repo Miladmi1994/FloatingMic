@@ -182,17 +182,17 @@
       <label class="row"><span><span class="title" id="copyClipboardLabel"></span><br><span class="sub" id="copyClipboardHint"></span></span><input type="checkbox" role="switch" id="copyClipboard"></label>
       <div class="divider"></div>
     </div>
-    <div class="row">
-      <div>
-        <div class="title" id="lblEnTerms">اصلاح اصطلاحات انگلیسی</div>
-        <div class="sub" id="subEnTerms">اصطلاحات تخصصی حوزه‌های مختلف (مثل کامیت ← commit، فیگما ← Figma، سئو ← SEO) انگلیسی نوشته می‌شوند</div>
-      </div>
-      <input type="checkbox" id="chkEnTerms">
-    </div>
+    <label class="row" for="chkEnTerms">
+      <span>
+        <span class="title" id="lblEnTerms">اصلاح اصطلاحات انگلیسی</span><br>
+        <span class="sub" id="subEnTerms">اصطلاحات تخصصی حوزه‌های مختلف (مثل کامیت ← commit، فیگما ← Figma، سئو ← SEO) انگلیسی نوشته می‌شوند</span>
+      </span>
+      <input type="checkbox" id="chkEnTerms" role="switch">
+    </label>
     <div class="divider"></div>
     <div class="row col" id="customGlossaryRow">
       <div class="title" id="lblGlossary">واژه‌نامهٔ شخصی</div>
-      <textarea id="txtGlossary" placeholder="هر خط: فارسی=English (یا -فارسی برای حذف)"></textarea>
+      <textarea id="txtGlossary" maxlength="16384" placeholder="هر خط: فارسی=English (یا -فارسی برای حذف)"></textarea>
       <div class="btn-row">
         <button class="btn" id="btnSaveGlossary">ذخیره</button>
       </div>

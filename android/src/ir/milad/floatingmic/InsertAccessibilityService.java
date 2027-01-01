@@ -508,7 +508,18 @@ public class InsertAccessibilityService extends AccessibilityService {
         try {
             int fieldSelStart = target.getTextSelectionStart();
             int fieldSelEnd = target.getTextSelectionEnd();
-            String nowText = effectiveTextOf(target, fieldSelStart, fieldSelEnd);
+            boolean expectingEmpty = !l.session.wrote && l.session.expectedText.isEmpty();
+            CharSequence rawCs = target.getText();
+            CharSequence hintCs = target.getHintText();
+            String nowText = InsertLogic.liveFieldText(
+                    rawCs == null ? null : rawCs.toString(),
+                    hintCs == null ? null : hintCs.toString(),
+                    target.isShowingHintText(), fieldSelStart, fieldSelEnd,
+                    expectingEmpty);
+            if (expectingEmpty && nowText.isEmpty()) {
+                fieldSelStart = 0;
+                fieldSelEnd = 0;
+            }
             // Message sent mid-dictation (field cleared): continuous
             // mode rebases onto the empty field for the next message.
             if (!isFinal && rebaseEmpty(l, target)) {
@@ -634,7 +645,11 @@ public class InsertAccessibilityService extends AccessibilityService {
                 target = null;
             }
         }
-        if (target == null) return;
+        if (target == null) {
+            acquired = acquireTarget();
+            if (acquired == null) return;
+            target = acquired.node;
+        }
         try {
             Snapshot now = snapshotOf(target);
             // Only restore if the field still shows exactly what we
@@ -999,6 +1014,7 @@ public class InsertAccessibilityService extends AccessibilityService {
             // If the node cannot be refreshed we cannot disprove the
             // SET_TEXT, so trust its reported success (no double insert).
             if (!node.refresh()) return true;
+            if (expected.isEmpty() && isBlankNode(node)) return true;
             String now = effectiveTextOf(node, node.getTextSelectionStart(), node.getTextSelectionEnd());
             return expected.equals(now);
         } catch (Exception e) {

@@ -2,12 +2,12 @@
 <html lang="fa">
 <head><meta charset="utf-8"><title>TinyASR engine</title></head>
 <body>
-<script src="speech-text.js?v=19"></script>
-<script src="emoji-commands.js?v=19"></script>
-<script src="punctuation-commands.js?v=19"></script>
-<script src="english-terms.js?v=19"></script>
-<script src="dictation.js?v=19"></script>
-<script src="lid.js?v=19"></script>
+<script src="speech-text.js?v=21"></script>
+<script src="emoji-commands.js?v=21"></script>
+<script src="punctuation-commands.js?v=21"></script>
+<script src="english-terms.js?v=21"></script>
+<script src="dictation.js?v=21"></script>
+<script src="lid.js?v=21"></script>
 <script>
 'use strict';
 // TinyASR WASM engine, live-streaming session edition.
@@ -213,7 +213,7 @@ function resetDictation() {
 
 async function loadModel(lang, expected) {
     if (loadedLang===lang && model) return;
-    const [wasm,bytes,vad]=await Promise.all([instantiate(),readAsset(lang+'.tzf'),readAsset('silero_vad.onnx')]);
+    const [wasm,bytes,vad]=await Promise.all([x ? Promise.resolve(x) : instantiate(),readAsset(lang+'.tzf'),readAsset('silero_vad.onnx')]);
     if(expected!=null && expected!==epoch) return;
     if(model) x.tinyasr_free(model);
     model=0; fileMode=false; loadedLang='';
@@ -225,7 +225,9 @@ async function loadModel(lang, expected) {
     const vp = putBytes(vadBytes);
     const err = x.tinyasr_alloc(512); mem()[err] = 0;
     model = x.tinyasr_load(mp[0], mp[1], vp[0], vp[1], err, 512);
-    if (!model) throw new Error(readStr(err) || 'tinyasr_load failed');
+    const failure = model ? '' : (readStr(err) || 'tinyasr_load failed');
+    x.tinyasr_dealloc(err, 512);
+    if (!model) throw new Error(failure);
     loadedLang=lang;
 }
 function identify() {

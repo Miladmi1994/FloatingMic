@@ -47,26 +47,40 @@ fn on_wifi() -> bool {
         .and_then(|profile| profile.IsWlanConnectionProfile())
         .unwrap_or(false)
 }
-fn select_file() -> Option<PathBuf> {
+fn select_file(owner: isize) -> Option<PathBuf> {
     use windows::{
         core::{w, PWSTR},
-        Win32::UI::Controls::Dialogs::*,
+        Win32::{
+            Foundation::HWND,
+            System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED},
+            UI::Controls::Dialogs::*,
+        },
     };
-    let mut name = [0u16; 32768];
-    let mut dlg = OPENFILENAMEW {
-        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
-        lpstrFilter: w!("TinyASR / TinyLID\0*.gz\0\0"),
-        lpstrFile: PWSTR(name.as_mut_ptr()),
-        nMaxFile: name.len() as u32,
-        Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER,
-        ..Default::default()
-    };
-    if !unsafe { GetOpenFileNameW(&mut dlg) }.as_bool() {
-        return None;
+    let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
+    let picked = (|| {
+        let mut name = [0u16; 32768];
+        let mut dlg = OPENFILENAMEW {
+            lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+            hwndOwner: HWND(owner as _),
+            lpstrFilter: w!("TinyASR / TinyLID\0*.gz\0\0"),
+            lpstrFile: PWSTR(name.as_mut_ptr()),
+            nMaxFile: name.len() as u32,
+            Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER,
+            ..Default::default()
+        };
+        if !unsafe { GetOpenFileNameW(&mut dlg) }.as_bool() {
+            return None;
+        }
+        Some(PathBuf::from(
+            String::from_utf16(&name[..name.iter().position(|&c| c == 0)?]).ok()?,
+        ))
+    })();
+    if com {
+        unsafe {
+            CoUninitialize();
+        }
     }
-    Some(PathBuf::from(
-        String::from_utf16(&name[..name.iter().position(|&c| c == 0)?]).ok()?,
-    ))
+    picked
 }
 impl Pack {
     fn path(&self) -> PathBuf {
@@ -257,7 +271,7 @@ pub fn load(id: &str) -> Option<Vec<u8>> {
 pub fn id_for(lang: &str) -> Option<&'static str> {
     model(lang).map(|p| p.id.as_str())
 }
-pub fn handle(cmd: &str, data: &Value, id: Value, proxy: Proxy, wifi: bool) {
+pub fn handle(cmd: &str, data: &Value, id: Value, proxy: Proxy, wifi: bool, owner: isize) {
     let reply = move |v: Value| {
         let _ = proxy.send_event(Event::Reply(true, v));
     };
@@ -297,7 +311,7 @@ pub fn handle(cmd: &str, data: &Value, id: Value, proxy: Proxy, wifi: bool) {
                 return Ok(());
             }
             if import {
-                let Some(source) = select_file() else {
+                let Some(source) = select_file(owner) else {
                     STATE.store(2, Ordering::Release);
                     return Ok(());
                 };

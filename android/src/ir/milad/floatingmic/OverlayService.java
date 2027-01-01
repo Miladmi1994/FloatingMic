@@ -219,7 +219,12 @@ public class OverlayService extends Service {
         edgeOpacity = ThemePrefs.edgeOpacity(this);
         onlyInTextField = ThemePrefs.onlyInTextField(this);
         editableFocused = InsertAccessibilityService.captureSnapshot() != null;
-        startForegroundWithNotification();
+        if (!startForegroundWithNotification()) {
+            running = false;
+            if (instance == this) instance = null;
+            stopSelf();
+            return;
+        }
         createFloatingView(); // collapsed tab only; engine NOT created here
         LanguagePacks.refresh(this, () -> {
             if (instance==this && ui!=Ui.RECORDING && ui!=Ui.TRANSCRIBING) {
@@ -258,11 +263,14 @@ public class OverlayService extends Service {
                 view.setLanguage(strings.fa);
                 view.setContentDescription(strings.appName());
             }
-            startForegroundWithNotification(); // refresh notification language
+            if (!startForegroundWithNotification()) { // refresh notification language
+                stopSelf();
+                return START_NOT_STICKY;
+            }
             applyUi(true);
             updateOverlayVisibility();
         }
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private void handleEditableFocus(boolean focused) {
@@ -301,7 +309,7 @@ public class OverlayService extends Service {
 
     // ---------- foreground notification ----------
 
-    private void startForegroundWithNotification() {
+    private boolean startForegroundWithNotification() {
         int mode = ThemePrefs.notifMode(this);
         String channelId = channelIdForMode(mode);
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -354,14 +362,26 @@ public class OverlayService extends Service {
             }
         }
         Notification n = b.build();
+        if (Build.VERSION.SDK_INT >= 34
+                && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
             } else {
                 startForeground(NOTIF_ID, n);
             }
+            return true;
         } catch (Exception e) {
-            try { startForeground(NOTIF_ID, n); } catch (Exception ignored) {}
+            if (Build.VERSION.SDK_INT < 34) {
+                try {
+                    startForeground(NOTIF_ID, n);
+                    return true;
+                } catch (Exception ignored) {}
+            }
+            return false;
         }
     }
 
@@ -966,14 +986,17 @@ public class OverlayService extends Service {
 
     private void stopRecordingThread() {
         recording = false;
+        AudioRecord rec = recorder;
+        recorder = null;
+        if (rec != null) {
+            try { rec.stop(); } catch (Exception ignored) {}
+        }
         if (recordThread != null) {
             try { recordThread.join(500); } catch (InterruptedException ignored) {}
             recordThread = null;
         }
-        if (recorder != null) {
-            try { recorder.stop(); } catch (Exception ignored) {}
-            recorder.release();
-            recorder = null;
+        if (rec != null) {
+            try { rec.release(); } catch (Exception ignored) {}
         }
     }
 

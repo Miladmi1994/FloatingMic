@@ -33,24 +33,6 @@ final class UpdateLogic {
         return out;
     }
 
-    /** Pick the APK asset for this build variant, or null. */
-    static String pickAsset(String[] names, boolean persianOnly) {
-        String fallback = null;
-        for (String name : names) {
-            if (name == null) continue;
-            String lower = name.toLowerCase(java.util.Locale.ROOT);
-            if (!lower.endsWith(".apk")) continue;
-            if (lower.equals("floatingmic.apk")) fallback = name;
-            boolean faEn = lower.contains("fa-en") || lower.contains("fa_en")
-                    || lower.contains("fa+en");
-            boolean faOnly = lower.contains("fa-only") || lower.contains("fa_only")
-                    || (lower.contains("-fa") && !faEn);
-            if (persianOnly && faOnly) return name;
-            if (!persianOnly && faEn) return name;
-        }
-        return fallback;
-    }
-
     static String releaseAsset(String tag, String[] names, boolean persianOnly) {
         if (tag == null || !tag.matches("[vV]?[0-9]{1,6}(\\.[0-9]{1,6}){1,3}")) return null;
         String version = tag.replaceFirst("^[vV]", "");

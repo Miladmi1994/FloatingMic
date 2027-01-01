@@ -600,6 +600,7 @@ function waveFrame() {
   waveRafId = requestAnimationFrame(waveFrame);
 }
 function startWave() {
+  if (compact) return;
   micLevel = 0; micLevelTarget = 0;
   if (waveRafId === null) waveRafId = requestAnimationFrame(waveFrame);
 }

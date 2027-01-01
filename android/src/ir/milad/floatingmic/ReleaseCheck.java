@@ -39,7 +39,7 @@ final class ReleaseCheck {
     }
 
     static ReleaseCheck fetch(String current, boolean faOnly) throws Exception {
-        URL url = new URL("https://api.github.com/repos/" + REPO + "/releases/latest");
+        URL url = new URL("https://api.github.com/repos/" + REPO + "/releases?per_page=20");
         HttpsURLConnection http = (HttpsURLConnection) url.openConnection();
         http.setInstanceFollowRedirects(false);
         http.setConnectTimeout(9000);
@@ -52,10 +52,26 @@ final class ReleaseCheck {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                 byte[] chunk = new byte[8192];
                 for (int count; (count = in.read(chunk)) != -1;) {
-                    if (bytes.size() + count > 1024 * 1024) throw new IOException();
+                    if (bytes.size() + count > 2 * 1024 * 1024) throw new IOException();
                     bytes.write(chunk, 0, count);
                 }
-                return new ReleaseCheck(new JSONObject(bytes.toString("UTF-8")), current, faOnly);
+                JSONArray releases = new JSONArray(bytes.toString("UTF-8"));
+                ReleaseCheck bestWithApk = null;
+                ReleaseCheck bestAny = null;
+                for (int i = 0; i < releases.length(); i++) {
+                    JSONObject obj = releases.optJSONObject(i);
+                    if (obj == null || obj.optBoolean("draft") || obj.optBoolean("prerelease")) continue;
+                    ReleaseCheck rc;
+                    try { rc = new ReleaseCheck(obj, current, faOnly); }
+                    catch (Exception ignored) { continue; }
+                    if (bestAny == null || UpdateLogic.isNewer(rc.tag, bestAny.tag)) bestAny = rc;
+                    if (rc.download != null && (bestWithApk == null || UpdateLogic.isNewer(rc.tag, bestWithApk.tag))) {
+                        bestWithApk = rc;
+                    }
+                }
+                if (bestWithApk != null) return bestWithApk;
+                if (bestAny != null) return bestAny;
+                throw new IOException();
             }
         } finally { http.disconnect(); }
     }

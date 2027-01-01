@@ -28,7 +28,10 @@ use windows::{
     Win32::{
         Foundation::{HWND, POINT, RECT},
         Graphics::{Dwm::*, Gdi::*},
-        UI::WindowsAndMessaging::*,
+        UI::{
+            Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture},
+            WindowsAndMessaging::*,
+        },
     },
 };
 use wry::{
@@ -166,7 +169,7 @@ fn patch(s: &mut Value, d: &Value) {
             s[k] = d[k].clone()
         }
     }
-    if d["englishTermsCustom"].is_string() {
+    if d["englishTermsCustom"].as_str().is_some_and(|v| v.len() <= 32768) {
         s["englishTermsCustom"] = d["englishTermsCustom"].clone()
     }
     if d["voiceEdits"].as_str().is_some_and(|v| v.len() <= 8192) {
@@ -648,6 +651,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .with_transparent(true)
                             .with_focused(false)
                             .with_browser_accelerator_keys(false)
+                            .with_navigation_handler(|u| u == "about:blank" || u.starts_with("data:"))
                             .with_html(page)
                             .with_ipc_handler(move |r| {
                                 let _ = p.send_event(Event::Menu(r.body().clone()));
@@ -741,6 +745,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     center.y += r;
                     press = Some((pt, center));
                     drag_field = field;
+                    unsafe {
+                        SetCapture(HWND(bar.hwnd() as _));
+                    }
                 }
                 return;
             }
@@ -756,6 +763,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ..
             } if window_id == bar.id() && press.is_some() => {
                 let release = matches!(ev, WindowEvent::MouseInput { .. });
+                let hwnd = HWND(bar.hwnd() as _);
+                if !release && unsafe { GetCapture() } != hwnd {
+                    press = None;
+                    dragging = false;
+                    return;
+                }
                 let (start, mut center) = press.unwrap();
                 let mut pt = POINT::default();
                 if unsafe { GetCursorPos(&mut pt) }.is_ok() {
@@ -777,6 +790,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if release {
                     press = None;
                     dragging = false;
+                    if unsafe { GetCapture() } == hwnd {
+                        unsafe {
+                            let _ = ReleaseCapture();
+                        }
+                    }
                 }
             }
             Tao::UserEvent(Event::Action(a)) => match a.as_str() {
@@ -882,6 +900,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             req["id"].clone(),
                             proxy.clone(),
                             s["wifiOnly"] == true,
+                            prefs.hwnd(),
                         );
                         return;
                     }
@@ -982,7 +1001,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             || active
             || (s["enabled"] == true && (field.is_some() || s["onlyInTextField"] != true));
         if changed {
-            let _ = fs::write(&file, s.to_string());
+            let tmp = file.with_extension("json.tmp");
+            let content = s.to_string();
+            if fs::write(&tmp, &content).is_ok() {
+                if fs::rename(&tmp, &file).is_err() {
+                    let _ = fs::remove_file(&tmp);
+                    let _ = fs::write(&file, &content);
+                }
+            }
             let _ = jobs.send(Job::Watch(s["enabled"] == true));
             if want && !dragging {
                 layout(&bar, &s, field);
@@ -1008,6 +1034,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 show_mic(&bar, true);
             } else {
                 press = None;
+                dragging = false;
+                let hwnd = HWND(bar.hwnd() as _);
+                if unsafe { GetCapture() } == hwnd {
+                    unsafe {
+                        let _ = ReleaseCapture();
+                    }
+                }
                 if fade == 0. {
                     show_mic(&bar, false);
                 }

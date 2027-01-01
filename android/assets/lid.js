@@ -1,6 +1,7 @@
 // Pick one installed language per message. Keep the complete audio prefix
 // for the recognizer; only the small detection window is copied here.
 ((root)=>{
+  let lidModule = null;
   root.detectLanguage=async function(read,pcm,codes) {
     const variants=new Map([['fa','fa']]);
     for (const code of codes) {
@@ -10,8 +11,13 @@
     }
     const languages=[...variants.keys()];
     if(languages.length===1 || pcm.length<4000) return 'fa';
-    const [wasm,model,vad]=await Promise.all(['tinyasr.wasm','auto.tzf','silero_vad.onnx'].map(read));
-    const {instance}=await WebAssembly.instantiate(wasm,{env:{now:()=>performance.now()/1000}});
+    if (!lidModule) {
+      lidModule = read('tinyasr.wasm')
+        .then(b => WebAssembly.compile(b))
+        .catch(e => { lidModule = null; throw e; });
+    }
+    const [mod,model,vad]=await Promise.all([lidModule,read('auto.tzf'),read('silero_vad.onnx')]);
+    const instance=await WebAssembly.instantiate(mod,{env:{now:()=>performance.now()/1000}});
     const x=instance.exports;
     function put(bytes){
       const p=x.tinylid_alloc(bytes.byteLength);
